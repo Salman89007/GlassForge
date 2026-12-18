@@ -17,13 +17,14 @@ use windows::Win32::System::Threading::{GetCurrentProcessId, GetCurrentThreadId}
 use windows::Win32::UI::Accessibility::{SetWinEventHook, UnhookWinEvent, HWINEVENTHOOK};
 use windows::Win32::UI::WindowsAndMessaging::{
     EnumWindows, GetMessageW, GetWindowThreadProcessId, IsWindow, PostThreadMessageW,
-    EVENT_OBJECT_CREATE, EVENT_OBJECT_SHOW, EVENT_SYSTEM_FOREGROUND, EVENT_SYSTEM_MOVESIZEEND,
+    EVENT_OBJECT_DESTROY, EVENT_OBJECT_SHOW, EVENT_SYSTEM_FOREGROUND, EVENT_SYSTEM_MOVESIZEEND,
     MSG, OBJID_WINDOW, WINEVENT_OUTOFCONTEXT, WINEVENT_SKIPOWNPROCESS, WM_QUIT,
 };
 
 struct DwmEngine {
     config: GlassConfig,
     styled_windows: HashSet<isize>,
+    styled_with_current_cfg: HashSet<isize>,
     hook_thread: Option<JoinHandle<()>>,
     hook_thread_id: u32,
 }
@@ -33,6 +34,7 @@ impl Default for DwmEngine {
         Self {
             config: GlassConfig::default(),
             styled_windows: HashSet::new(),
+            styled_with_current_cfg: HashSet::new(),
             hook_thread: None,
             hook_thread_id: 0,
         }
@@ -56,16 +58,6 @@ fn is_own_process_window(hwnd: HWND) -> bool {
     }
 }
 
-fn style_single_window(hwnd: HWND, config: &GlassConfig) -> bool {
-    if hwnd.is_invalid() || is_own_process_window(hwnd) {
-        return false;
-    }
-    if !is_normal_app_window(hwnd, false) {
-        return false;
-    }
-    apply_window_liquid_glass(hwnd, config)
-}
-
 unsafe extern "system" fn enum_windows_proc(hwnd: HWND, lparam: LPARAM) -> BOOL {
     let list = &mut *(lparam.0 as *mut Vec<HWND>);
     if !is_own_process_window(hwnd) && is_normal_app_window(hwnd, false) {
@@ -87,37 +79,72 @@ fn collect_target_windows() -> Vec<HWND> {
 
 unsafe extern "system" fn win_event_proc(
     _hook: HWINEVENTHOOK,
-    _event: u32,
+    event: u32,
     hwnd: HWND,
     id_object: i32,
-    _id_child: i32,
+    id_child: i32,
     _event_thread: u32,
     _event_time: u32,
 ) {
-    if !ACTIVE.load(Ordering::Relaxed) || id_object != OBJID_WINDOW.0 || hwnd.is_invalid() {
+    if !ACTIVE.load(Ordering::Relaxed)
+        || id_object != OBJID_WINDOW.0
+        || id_child != 0
+        || hwnd.is_invalid()
+    {
         return;
     }
+
+    // Prune closed handles without invoking any Win32 calls on a destroying window
+    if event == EVENT_OBJECT_DESTROY {
+        if let Ok(mut guard) = engine().try_lock() {
+            let raw = hwnd.0 as isize;
+            guard.styled_with_current_cfg.remove(&raw);
+            if guard.styled_windows.remove(&raw) {
+                HOOKED_COUNT.store(guard.styled_windows.len() as u32, Ordering::Relaxed);
+            }
+        }
+        return;
+    }
+
+    if !matches!(
+        event,
+        EVENT_SYSTEM_FOREGROUND | EVENT_OBJECT_SHOW | EVENT_SYSTEM_MOVESIZEEND
+    ) {
+        return;
+    }
+
     let start = Instant::now();
-    let cfg = {
+    let (cfg, already_styled) = {
         let Ok(guard) = engine().try_lock() else {
             return;
         };
         if guard.config.enable_windows == 0 || guard.config.applied == 0 {
             return;
         }
-        guard.config
+        (
+            guard.config,
+            guard.styled_with_current_cfg.contains(&(hwnd.0 as isize)),
+        )
     };
 
-    if style_single_window(hwnd, &cfg) {
+    // Strict normal-app gate: never apply DWM attributes or SetWindowPos to desktop
+    // context menus (Xaml_WindowedPopupClass / PopupHost / #32768), shadows, or overlays.
+    if is_own_process_window(hwnd) || !is_normal_app_window(hwnd, false) {
+        return;
+    }
+
+    if !already_styled && apply_window_liquid_glass(hwnd, &cfg) {
         if let Ok(mut guard) = engine().try_lock() {
-            guard.styled_windows.insert(hwnd.0 as isize);
+            let raw = hwnd.0 as isize;
+            guard.styled_windows.insert(raw);
+            guard.styled_with_current_cfg.insert(raw);
             HOOKED_COUNT.store(guard.styled_windows.len() as u32, Ordering::Relaxed);
         }
         let us = start.elapsed().as_micros().min(u32::MAX as u128) as u32;
         LAST_LATENCY_US.store(us.max(50), Ordering::Relaxed);
     }
 
-    // Ensure newly opened / focused / moved apps fit cleanly below the top Menu Bar
+    // Ensure newly opened / focused / moved real apps fit cleanly below the top Menu Bar
     if cfg.enable_menubar != 0 {
         let work = compute_tahoe_work_area(true);
         fit_window_to_work_area(hwnd, work, false);
@@ -146,7 +173,7 @@ fn start_hook_thread(guard: &mut DwmEngine) {
                 flags,
             );
             let h2 = SetWinEventHook(
-                EVENT_OBJECT_CREATE,
+                EVENT_OBJECT_SHOW,
                 EVENT_OBJECT_SHOW,
                 None,
                 Some(win_event_proc),
@@ -157,6 +184,15 @@ fn start_hook_thread(guard: &mut DwmEngine) {
             let h3 = SetWinEventHook(
                 EVENT_SYSTEM_MOVESIZEEND,
                 EVENT_SYSTEM_MOVESIZEEND,
+                None,
+                Some(win_event_proc),
+                0,
+                0,
+                flags,
+            );
+            let h4 = SetWinEventHook(
+                EVENT_OBJECT_DESTROY,
+                EVENT_OBJECT_DESTROY,
                 None,
                 Some(win_event_proc),
                 0,
@@ -175,6 +211,9 @@ fn start_hook_thread(guard: &mut DwmEngine) {
             }
             if !h3.is_invalid() {
                 let _ = UnhookWinEvent(h3);
+            }
+            if !h4.is_invalid() {
+                let _ = UnhookWinEvent(h4);
             }
         })
         .ok();
@@ -202,15 +241,21 @@ fn apply_to_all_open_windows(guard: &mut DwmEngine) {
     let start = Instant::now();
     let targets = collect_target_windows();
     let cfg = guard.config;
+    guard.styled_with_current_cfg.clear();
     for hwnd in targets {
         if apply_window_liquid_glass(hwnd, &cfg) {
-            guard.styled_windows.insert(hwnd.0 as isize);
+            let raw = hwnd.0 as isize;
+            guard.styled_windows.insert(raw);
+            guard.styled_with_current_cfg.insert(raw);
         }
     }
     // Prune closed handles
     guard
         .styled_windows
         .retain(|&raw| unsafe { IsWindow(HWND(raw as *mut _)).as_bool() });
+    guard
+        .styled_with_current_cfg
+        .retain(|raw| guard.styled_windows.contains(raw));
 
     HOOKED_COUNT.store(guard.styled_windows.len() as u32, Ordering::Relaxed);
     if cfg.enable_menubar != 0 {
@@ -222,6 +267,7 @@ fn apply_to_all_open_windows(guard: &mut DwmEngine) {
 
 fn restore_all_windows(guard: &mut DwmEngine) {
     let start = Instant::now();
+    guard.styled_with_current_cfg.clear();
     let handles: Vec<isize> = guard.styled_windows.drain().collect();
     for raw in handles {
         let hwnd = HWND(raw as *mut _);

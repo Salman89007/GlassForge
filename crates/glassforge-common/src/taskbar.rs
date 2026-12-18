@@ -5,7 +5,7 @@ use std::path::PathBuf;
 
 use serde::{Deserialize, Serialize};
 use windows::core::w;
-use windows::Win32::Foundation::{BOOL, CloseHandle, HWND, LPARAM, RECT, WPARAM};
+use windows::Win32::Foundation::{BOOL, CloseHandle, HWND, LPARAM, RECT};
 use windows::Win32::Graphics::Dwm::{DwmGetWindowAttribute, DWMWA_EXTENDED_FRAME_BOUNDS};
 use windows::Win32::Graphics::Gdi::{
     GetMonitorInfoW, MonitorFromPoint, MONITORINFO, MONITOR_DEFAULTTOPRIMARY,
@@ -20,13 +20,16 @@ use windows::Win32::UI::Shell::{
     SHAppBarMessage, ABM_GETSTATE, ABM_SETSTATE, ABS_AUTOHIDE, APPBARDATA,
 };
 use windows::Win32::UI::WindowsAndMessaging::{
-    EnumWindows, FindWindowExW, FindWindowW, GetClassNameW, GetSystemMetrics, GetWindowLongPtrW,
-    GetWindowRect, GetWindowTextLengthW, GetWindowTextW, GetWindowThreadProcessId, IsIconic,
-    IsWindowVisible, IsZoomed, SendNotifyMessageW, SetWindowPos, ShowWindow,
-    SystemParametersInfoW, GWL_EXSTYLE, GWL_STYLE, HWND_TOPMOST, SM_CXSCREEN, SM_CYSCREEN,
-    SPIF_SENDCHANGE, SPI_GETWORKAREA, SPI_SETWORKAREA, SWP_NOACTIVATE, SWP_NOMOVE,
-    SWP_NOOWNERZORDER, SWP_NOSIZE, SWP_NOZORDER, SWP_SHOWWINDOW, SW_MAXIMIZE, SW_RESTORE,
-    SW_SHOW, WM_SETTINGCHANGE, WS_CAPTION, WS_CHILD, WS_EX_TOOLWINDOW, WS_THICKFRAME,
+    EnumWindows, FindWindowExW, FindWindowW, GetAncestor, GetClassNameW, GetForegroundWindow,
+    GetGUIThreadInfo, GetSystemMetrics, GetWindow, GetWindowLongPtrW, GetWindowRect,
+    GetWindowTextLengthW, GetWindowTextW, GetWindowThreadProcessId, IsIconic, IsWindowVisible,
+    IsZoomed, SetWindowPos, ShowWindow, SystemParametersInfoW, GA_ROOT, GUITHREADINFO,
+    GUI_INMENUMODE, GUI_POPUPMENUMODE, GWL_EXSTYLE, GWL_STYLE, GW_OWNER, HWND_TOPMOST,
+    SM_CXSCREEN, SM_CYSCREEN, SPIF_SENDCHANGE, SPI_GETWORKAREA, SPI_SETWORKAREA, SWP_NOACTIVATE,
+    SWP_NOMOVE, SWP_NOOWNERZORDER, SWP_NOSIZE, SWP_NOZORDER, SWP_SHOWWINDOW, SW_MAXIMIZE,
+    SW_RESTORE, SW_SHOW, WS_CAPTION, WS_CHILD, WS_EX_APPWINDOW, WS_EX_NOACTIVATE,
+    WS_EX_NOREDIRECTIONBITMAP, WS_EX_TOOLWINDOW, WS_EX_TOPMOST, WS_EX_TRANSPARENT, WS_POPUP,
+    WS_THICKFRAME,
 };
 
 use crate::dwm::is_window_cloaked;
@@ -96,17 +99,12 @@ pub fn get_work_area() -> RECT {
 
 pub fn set_work_area(mut rect: RECT) {
     unsafe {
+        // SPIF_SENDCHANGE already broadcasts WM_SETTINGCHANGE once to top-level windows
         let _ = SystemParametersInfoW(
             SPI_SETWORKAREA,
             0,
             Some((&mut rect as *mut RECT).cast::<c_void>()),
             SPIF_SENDCHANGE,
-        );
-        let _ = SendNotifyMessageW(
-            HWND(-1isize as *mut c_void), // HWND_BROADCAST (non-blocking)
-            WM_SETTINGCHANGE,
-            WPARAM(SPI_SETWORKAREA.0 as usize),
-            LPARAM(0),
         );
     }
 }
@@ -158,6 +156,184 @@ pub fn get_window_title(hwnd: HWND) -> String {
     }
 }
 
+/// Returns true if `class` identifies a Windows desktop, taskbar, context menu, XAML/WinUI
+/// popup host, shadow, tooltip, IME, or GlassForge overlay window that must NEVER receive
+/// DWM window styling, work-area repositioning, or Dock app tracking.
+pub fn is_excluded_window_class(class: &str) -> bool {
+    if class.is_empty() {
+        return true;
+    }
+    if matches!(
+        class,
+        "Progman"
+            | "WorkerW"
+            | "SHELLDLL_DefView"
+            | "Shell_TrayWnd"
+            | "Shell_SecondaryTrayWnd"
+            | "Shell_LightDismissOverlay"
+            | "Shell_InputSwitchTopLevelWindow"
+            | "Shell_InputSwitchDismissOverlay"
+            | "Windows.UI.Core.CoreWindow"
+            | "ApplicationManager_DesktopShellWindow"
+            | "EdgeUiInputTopWndClass"
+            | "ForegroundStaging"
+            | "MultitaskingViewFrame"
+            | "TaskListThumbnailWnd"
+            | "TaskListOverlayWnd"
+            | "NotifyIconOverflowWindow"
+            | "TopLevelWindowForOverflowXamlIsland"
+            | "XamlExplorerHostIslandWindow"
+            | "Xaml_WindowedPopupClass"
+            | "PopupHost"
+            | "DesktopWindowXamlSource"
+            | "Windows.UI.Composition.DesktopWindowContentBridge"
+            | "Windows.UI.Input.InputSite.WindowClass"
+            | "Microsoft.UI.Content.PopupWindowSiteBridge"
+            | "Microsoft.UI.Content.DesktopChildSiteBridge"
+            | "Microsoft.UI.Input.InputSite.WindowClass"
+            | "#32768"
+            | "#32769"
+            | "#32771"
+            | "#32772"
+            | "SysShadow"
+            | "SysDragImage"
+            | "DropDown"
+            | "ComboLBox"
+            | "tooltips_class32"
+            | "IME"
+            | "MSCTFIME UI"
+            | "GlassForgeDockWnd"
+            | "GlassForgeDockTipWnd"
+            | "GlassForgeMenuBarWnd"
+            | "GlassForgeControlCenterWnd"
+            | "GlassForgeGenieAnimWnd"
+    ) {
+        return true;
+    }
+    class.starts_with("Xaml_")
+        || class.starts_with("Microsoft.UI.Content.")
+        || class.starts_with("Windows.UI.")
+        || class.starts_with("Shell_")
+        || class.contains("Popup")
+        || class.contains("XamlIsland")
+        || class.contains("XamlSource")
+        || class.contains("Tooltip")
+        || class.contains("ToolTip")
+}
+
+/// Returns true if a window title belongs to an internal Windows shell popup or input host
+/// (such as Windows 11's `Xaml_WindowedPopupClass` desktop context menu titled `"PopupHost"`).
+pub fn is_excluded_window_title(title: &str) -> bool {
+    let t = title.trim();
+    t.is_empty()
+        || matches!(
+            t,
+            "PopupHost"
+                | "Program Manager"
+                | "Windows Input Experience"
+                | "DesktopWindowXamlSource"
+                | "Microsoft Text Input Application"
+        )
+}
+
+/// Structural Win32 style/ownership classifier that rejects context menus, XAML/WinUI popups,
+/// shadows, tooltips, flyouts, light-dismiss backdrops, and owned transient windows while
+/// preserving normal top-level user application windows.
+pub fn has_popup_or_overlay_styles(style: u32, ex_style: u32, has_owner: bool) -> bool {
+    if (style & WS_CHILD.0) != 0 {
+        return true;
+    }
+    if (ex_style & (WS_EX_TOOLWINDOW.0 | WS_EX_NOACTIVATE.0 | WS_EX_TRANSPARENT.0)) != 0 {
+        return true;
+    }
+    let has_caption = (style & WS_CAPTION.0) == WS_CAPTION.0;
+    let has_thickframe = (style & WS_THICKFRAME.0) != 0;
+    let is_popup = (style & WS_POPUP.0) != 0;
+    let is_app_window = (ex_style & WS_EX_APPWINDOW.0) != 0;
+    let is_noredirection = (ex_style & WS_EX_NOREDIRECTIONBITMAP.0) != 0;
+
+    // Context menus (#32768, Xaml_WindowedPopupClass, Chrome/Electron menus), flyouts,
+    // shadows, and shell overlays are WS_POPUP without a full WS_CAPTION frame.
+    if is_popup && !has_caption {
+        return true;
+    }
+    // DirectComposition / XAML popup surfaces without a caption frame must never be touched
+    // by DwmSetWindowAttribute or SetWindowPos.
+    if is_noredirection && !has_caption {
+        return true;
+    }
+    // Owned transient popups / submenus / flyouts without WS_EX_APPWINDOW
+    if has_owner && !is_app_window {
+        return true;
+    }
+    // Frameless non-app overlays
+    if !has_caption && !has_thickframe && !is_app_window {
+        return true;
+    }
+    false
+}
+
+/// Returns true if a classic Win32 menu (`#32768`) or Windows 11 modern XAML desktop context menu
+/// (`Xaml_WindowedPopupClass`, `Microsoft.UI.Content.PopupWindowSiteBridge`, etc.) is currently
+/// open so periodic shell watchdogs never disturb or dismiss an active right-click menu.
+pub fn is_popup_menu_active() -> bool {
+    unsafe {
+        let mut gti = GUITHREADINFO {
+            cbSize: size_of::<GUITHREADINFO>() as u32,
+            ..Default::default()
+        };
+        if GetGUIThreadInfo(0, &mut gti).is_ok()
+            && (gti.flags.0 & (GUI_INMENUMODE.0 | GUI_POPUPMENUMODE.0)) != 0
+        {
+            return true;
+        }
+
+        let fg = GetForegroundWindow();
+        if !fg.is_invalid() && IsWindowVisible(fg).as_bool() {
+            let cls = get_window_class_name(fg);
+            if matches!(
+                cls.as_str(),
+                "#32768"
+                    | "Xaml_WindowedPopupClass"
+                    | "XamlExplorerHostIslandWindow"
+                    | "PopupHost"
+                    | "Shell_LightDismissOverlay"
+                    | "Microsoft.UI.Content.PopupWindowSiteBridge"
+            ) || cls.starts_with("Xaml_")
+                || cls.contains("Popup")
+            {
+                return true;
+            }
+            let style = GetWindowLongPtrW(fg, GWL_STYLE) as u32;
+            if (style & WS_POPUP.0) != 0 && (style & WS_CAPTION.0) != WS_CAPTION.0 {
+                return true;
+            }
+        }
+
+        // Fast check across all instances of Win32 / XAML popup menu classes (Explorer often
+        // keeps pooled invisible Xaml_WindowedPopupClass instances alongside the visible one).
+        for class_w in [
+            w!("#32768"),
+            w!("Xaml_WindowedPopupClass"),
+            w!("Microsoft.UI.Content.PopupWindowSiteBridge"),
+        ] {
+            let mut prev = HWND::default();
+            loop {
+                match FindWindowExW(HWND::default(), prev, class_w, None) {
+                    Ok(h) if !h.is_invalid() => {
+                        if IsWindowVisible(h).as_bool() {
+                            return true;
+                        }
+                        prev = h;
+                    }
+                    _ => break,
+                }
+            }
+        }
+    }
+    false
+}
+
 /// Returns true if `hwnd` is a normal visible user application window suitable for
 /// DWM Liquid Glass styling or Dock tracking.
 pub fn is_normal_app_window(hwnd: HWND, allow_minimized: bool) -> bool {
@@ -174,55 +350,55 @@ pub fn is_normal_app_window(hwnd: HWND, allow_minimized: bool) -> bool {
         if !IsWindowVisible(hwnd).as_bool() {
             return false;
         }
-        if !allow_minimized && IsIconic(hwnd).as_bool() {
+        let iconic = IsIconic(hwnd).as_bool();
+        if !allow_minimized && iconic {
+            return false;
+        }
+        if GetAncestor(hwnd, GA_ROOT) != hwnd {
             return false;
         }
         let style = GetWindowLongPtrW(hwnd, GWL_STYLE) as u32;
         let ex_style = GetWindowLongPtrW(hwnd, GWL_EXSTYLE) as u32;
-        if (style & WS_CHILD.0) != 0 {
-            return false;
-        }
-        if (ex_style & WS_EX_TOOLWINDOW.0) != 0 {
+        let has_owner = GetWindow(hwnd, GW_OWNER)
+            .map(|o| !o.is_invalid())
+            .unwrap_or(false);
+        if has_popup_or_overlay_styles(style, ex_style, has_owner) {
             return false;
         }
         if is_window_cloaked(hwnd) {
             return false;
         }
         let class = get_window_class_name(hwnd);
-        if matches!(
-            class.as_str(),
-            "Progman"
-                | "WorkerW"
-                | "Shell_TrayWnd"
-                | "Shell_SecondaryTrayWnd"
-                | "Windows.UI.Core.CoreWindow"
-                | "ApplicationManager_DesktopShellWindow"
-                | "EdgeUiInputTopWndClass"
-                | "XamlExplorerHostIslandWindow"
-                | "GlassForgeDockWnd"
-                | "GlassForgeDockTipWnd"
-                | "GlassForgeMenuBarWnd"
-                | "GlassForgeControlCenterWnd"
-                | "GlassForgeGenieAnimWnd"
-        ) {
+        if is_excluded_window_class(&class) {
             return false;
         }
         if GetWindowTextLengthW(hwnd) <= 0 {
             return false;
         }
+        let title = get_window_title(hwnd);
+        if is_excluded_window_title(&title) {
+            return false;
+        }
 
-        // Skip fullscreen exclusive windows so games and fullscreen media stay untouched
-        if !allow_minimized {
+        // Skip zero-sized / tiny transient staging windows and fullscreen exclusive windows
+        if !iconic {
             let mut rc = RECT::default();
             if GetWindowRect(hwnd, &mut rc).is_ok() {
-                let mon = get_primary_monitor_info();
-                let covers_full = rc.left <= mon.full_rect.left
-                    && rc.top <= mon.full_rect.top
-                    && rc.right >= mon.full_rect.right
-                    && rc.bottom >= mon.full_rect.bottom
-                    && (style & 0x00C0_0000) == 0; // no WS_CAPTION
-                if covers_full {
+                let w = rc.right - rc.left;
+                let h = rc.bottom - rc.top;
+                if w < 100 || h < 60 {
                     return false;
+                }
+                if !allow_minimized {
+                    let mon = get_primary_monitor_info();
+                    let covers_full = rc.left <= mon.full_rect.left
+                        && rc.top <= mon.full_rect.top
+                        && rc.right >= mon.full_rect.right
+                        && rc.bottom >= mon.full_rect.bottom
+                        && (style & WS_CAPTION.0) != WS_CAPTION.0;
+                    if covers_full {
+                        return false;
+                    }
                 }
             }
         }
@@ -492,7 +668,8 @@ pub fn get_visible_window_rect(hwnd: HWND) -> Option<RECT> {
 
 /// Ensures a visible top-level application window sits strictly below the Tahoe Menu Bar and
 /// utilizes the full space below it down to `work.bottom` without clipping or leaving an empty
-/// bottom strip.
+/// bottom strip. Never touches desktop context menus, XAML/WinUI popups, topmost overlays,
+/// owned transient windows, or zero-sized/tiny staging windows.
 pub fn fit_window_to_work_area(hwnd: HWND, work: RECT, include_own_process: bool) {
     if hwnd.is_invalid() {
         return;
@@ -500,15 +677,26 @@ pub fn fit_window_to_work_area(hwnd: HWND, work: RECT, include_own_process: bool
     unsafe {
         let mut pid = 0u32;
         GetWindowThreadProcessId(hwnd, Some(&mut pid));
-        if pid == 0 || (!include_own_process && pid == GetCurrentProcessId()) {
+        let is_own = pid == GetCurrentProcessId();
+        if pid == 0 || (!include_own_process && is_own) {
             return;
         }
         if !IsWindowVisible(hwnd).as_bool() || IsIconic(hwnd).as_bool() {
             return;
         }
+        if GetAncestor(hwnd, GA_ROOT) != hwnd {
+            return;
+        }
         let style = GetWindowLongPtrW(hwnd, GWL_STYLE) as u32;
         let ex_style = GetWindowLongPtrW(hwnd, GWL_EXSTYLE) as u32;
-        if (style & WS_CHILD.0) != 0 || (ex_style & WS_EX_TOOLWINDOW.0) != 0 {
+        let has_owner = GetWindow(hwnd, GW_OWNER)
+            .map(|o| !o.is_invalid())
+            .unwrap_or(false);
+        if has_popup_or_overlay_styles(style, ex_style, has_owner) {
+            return;
+        }
+        // Never reposition topmost overlays, context menus, flyouts, or PiP windows
+        if (ex_style & WS_EX_TOPMOST.0) != 0 {
             return;
         }
         if is_window_cloaked(hwnd) {
@@ -516,30 +704,36 @@ pub fn fit_window_to_work_area(hwnd: HWND, work: RECT, include_own_process: bool
         }
 
         let class = get_window_class_name(hwnd);
-        if matches!(
-            class.as_str(),
-            "Progman"
-                | "WorkerW"
-                | "Shell_TrayWnd"
-                | "Shell_SecondaryTrayWnd"
-                | "Windows.UI.Core.CoreWindow"
-                | "ApplicationManager_DesktopShellWindow"
-                | "EdgeUiInputTopWndClass"
-                | "XamlExplorerHostIslandWindow"
-                | "GlassForgeDockWnd"
-                | "GlassForgeDockTipWnd"
-                | "GlassForgeMenuBarWnd"
-                | "GlassForgeControlCenterWnd"
-                | "GlassForgeGenieAnimWnd"
-        ) {
+        if is_excluded_window_class(&class) {
             return;
+        }
+        // Check window title for external windows (skip cross-thread WM_GETTEXT on own process)
+        if !is_own {
+            if GetWindowTextLengthW(hwnd) <= 0 {
+                return;
+            }
+            let title = get_window_title(hwnd);
+            if is_excluded_window_title(&title) {
+                return;
+            }
         }
 
         let mut rc = RECT::default();
         if GetWindowRect(hwnd, &mut rc).is_err() {
             return;
         }
+        let cur_w = rc.right - rc.left;
+        let cur_h = rc.bottom - rc.top;
+        // Never touch zero-sized, initializing, or tiny windows
+        if cur_w < 160 || cur_h < 100 {
+            return;
+        }
         let ext = get_visible_window_rect(hwnd).unwrap_or(rc);
+        let vis_w = ext.right - ext.left;
+        let vis_h = ext.bottom - ext.top;
+        if vis_w < 160 || vis_h < 100 {
+            return;
+        }
         let mon = get_primary_monitor_info();
 
         // Only adjust windows whose center resides on the primary monitor
@@ -558,7 +752,7 @@ pub fn fit_window_to_work_area(hwnd: HWND, work: RECT, include_own_process: bool
             && ext.top <= mon.full_rect.top
             && ext.right >= mon.full_rect.right
             && ext.bottom >= mon.full_rect.bottom
-            && (style & WS_CAPTION.0) == 0;
+            && (style & WS_CAPTION.0) != WS_CAPTION.0;
         if is_borderless_fullscreen {
             return;
         }
@@ -577,9 +771,6 @@ pub fn fit_window_to_work_area(hwnd: HWND, work: RECT, include_own_process: bool
         let top_inset = (ext.top - rc.top).max(0);
         let bottom_inset = (rc.bottom - ext.bottom).max(0);
         let work_h = (work.bottom - work.top).max(200);
-        let vis_h = (ext.bottom - ext.top).max(1);
-        let cur_w = (rc.right - rc.left).max(100);
-        let cur_h = (rc.bottom - rc.top).max(100);
         let resizable = (style & WS_THICKFRAME.0) != 0;
 
         let overlaps_top = ext.top < work.top;
@@ -620,5 +811,363 @@ pub fn fit_all_open_windows_to_work_area(work: RECT) {
             Some(enum_fit_windows_proc),
             LPARAM((&work as *const RECT) as isize),
         );
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use windows::Win32::Foundation::{HINSTANCE, LRESULT, WPARAM};
+    use windows::Win32::System::LibraryLoader::GetModuleHandleW;
+    use windows::Win32::UI::WindowsAndMessaging::{
+        CreateWindowExW, DefWindowProcW, DestroyWindow, RegisterClassW, UnregisterClassW,
+        WINDOW_EX_STYLE, WNDCLASSW, WS_CLIPCHILDREN, WS_CLIPSIBLINGS, WS_OVERLAPPEDWINDOW,
+        WS_VISIBLE,
+    };
+
+    #[test]
+    fn excludes_desktop_context_menus_and_shell_overlays_by_class() {
+        for cls in [
+            "",
+            "Progman",
+            "WorkerW",
+            "SHELLDLL_DefView",
+            "Shell_TrayWnd",
+            "Shell_SecondaryTrayWnd",
+            "Shell_LightDismissOverlay",
+            "Shell_InputSwitchTopLevelWindow",
+            "Xaml_WindowedPopupClass",
+            "XamlExplorerHostIslandWindow",
+            "PopupHost",
+            "DesktopWindowXamlSource",
+            "Windows.UI.Core.CoreWindow",
+            "Windows.UI.Composition.DesktopWindowContentBridge",
+            "Windows.UI.Input.InputSite.WindowClass",
+            "Microsoft.UI.Content.PopupWindowSiteBridge",
+            "Microsoft.UI.Content.DesktopChildSiteBridge",
+            "#32768",
+            "#32769",
+            "#32771",
+            "#32772",
+            "SysShadow",
+            "SysDragImage",
+            "DropDown",
+            "ComboLBox",
+            "tooltips_class32",
+            "IME",
+            "MSCTFIME UI",
+            "TopLevelWindowForOverflowXamlIsland",
+            "GlassForgeDockWnd",
+            "GlassForgeMenuBarWnd",
+        ] {
+            assert!(
+                is_excluded_window_class(cls),
+                "expected class `{cls}` to be excluded"
+            );
+        }
+
+        for app_cls in [
+            "CabinetWClass",
+            "Chrome_WidgetWin_1",
+            "MozillaWindowClass",
+            "CASCADIA_HOSTING_WINDOW_CLASS",
+            "Notepad",
+            "ApplicationFrameWindow",
+            "WinUIDesktopWin32WindowClass",
+            "ConsoleWindowClass",
+            "TaskManagerWindow",
+            "OpusApp",
+            "XLMAIN",
+            "MSPaintApp",
+        ] {
+            assert!(
+                !is_excluded_window_class(app_cls),
+                "expected normal app class `{app_cls}` NOT to be excluded"
+            );
+        }
+    }
+
+    #[test]
+    fn excludes_popup_host_and_empty_titles() {
+        for title in [
+            "",
+            "   ",
+            "PopupHost",
+            "Program Manager",
+            "Windows Input Experience",
+            "DesktopWindowXamlSource",
+            "Microsoft Text Input Application",
+        ] {
+            assert!(
+                is_excluded_window_title(title),
+                "expected title `{title}` to be excluded"
+            );
+        }
+
+        for app_title in [
+            "Visual Studio Code",
+            "File Explorer",
+            "Untitled - Notepad",
+            "GlassForge",
+        ] {
+            assert!(
+                !is_excluded_window_title(app_title),
+                "expected normal app title `{app_title}` NOT to be excluded"
+            );
+        }
+    }
+
+    #[test]
+    fn rejects_popup_and_overlay_win32_styles_while_accepting_normal_apps() {
+        let win11_xaml_menu_style =
+            WS_POPUP.0 | WS_VISIBLE.0 | WS_CLIPSIBLINGS.0 | WS_CLIPCHILDREN.0;
+        let win11_xaml_menu_ex = WS_EX_TOPMOST.0 | WS_EX_NOREDIRECTIONBITMAP.0;
+        assert!(has_popup_or_overlay_styles(
+            win11_xaml_menu_style,
+            win11_xaml_menu_ex,
+            true
+        ));
+        assert!(has_popup_or_overlay_styles(
+            win11_xaml_menu_style,
+            win11_xaml_menu_ex,
+            false
+        ));
+
+        // Classic Win32 #32768 context menu
+        assert!(has_popup_or_overlay_styles(
+            WS_POPUP.0 | WS_VISIBLE.0,
+            WS_EX_TOPMOST.0,
+            false
+        ));
+
+        // Chrome / Electron context menu popup
+        assert!(has_popup_or_overlay_styles(
+            WS_POPUP.0 | WS_VISIBLE.0,
+            WS_EX_TOPMOST.0 | WS_EX_NOACTIVATE.0,
+            true
+        ));
+
+        // Frameless DirectComposition overlay without caption
+        assert!(has_popup_or_overlay_styles(
+            WS_VISIBLE.0,
+            WS_EX_NOREDIRECTIONBITMAP.0,
+            false
+        ));
+
+        // Tool window / click-through / child / owned without WS_EX_APPWINDOW
+        assert!(has_popup_or_overlay_styles(
+            WS_OVERLAPPEDWINDOW.0 | WS_VISIBLE.0,
+            WS_EX_TOOLWINDOW.0,
+            false
+        ));
+        assert!(has_popup_or_overlay_styles(
+            WS_OVERLAPPEDWINDOW.0 | WS_VISIBLE.0,
+            WS_EX_TRANSPARENT.0,
+            false
+        ));
+        assert!(has_popup_or_overlay_styles(
+            WS_CHILD.0 | WS_VISIBLE.0,
+            0,
+            false
+        ));
+        assert!(has_popup_or_overlay_styles(
+            WS_OVERLAPPEDWINDOW.0 | WS_VISIBLE.0,
+            0,
+            true
+        ));
+
+        // Normal Win32 / Chromium / Terminal / Explorer / UWP app windows
+        assert!(!has_popup_or_overlay_styles(
+            WS_OVERLAPPEDWINDOW.0 | WS_VISIBLE.0,
+            0,
+            false
+        ));
+        assert!(!has_popup_or_overlay_styles(
+            WS_OVERLAPPEDWINDOW.0 | WS_VISIBLE.0,
+            WS_EX_NOREDIRECTIONBITMAP.0,
+            false
+        ));
+        assert!(!has_popup_or_overlay_styles(
+            WS_OVERLAPPEDWINDOW.0 | WS_VISIBLE.0,
+            WS_EX_APPWINDOW.0,
+            true
+        ));
+    }
+
+    unsafe extern "system" fn test_wnd_proc(
+        hwnd: HWND,
+        msg: u32,
+        wparam: WPARAM,
+        lparam: LPARAM,
+    ) -> LRESULT {
+        DefWindowProcW(hwnd, msg, wparam, lparam)
+    }
+
+    #[test]
+    fn fit_window_to_work_area_ignores_real_win32_popups_and_fits_normal_apps() {
+        unsafe {
+            let hinst: HINSTANCE = GetModuleHandleW(None).unwrap().into();
+            let cls_name = w!("GlassForgeTestWndClass");
+            let wc = WNDCLASSW {
+                lpfnWndProc: Some(test_wnd_proc),
+                hInstance: hinst,
+                lpszClassName: cls_name,
+                ..Default::default()
+            };
+            let atom = RegisterClassW(&wc);
+            assert_ne!(atom, 0, "RegisterClassW failed");
+
+            let mon = get_primary_monitor_info();
+            let work = RECT {
+                left: mon.full_rect.left,
+                top: mon.full_rect.top + 36,
+                right: mon.full_rect.right,
+                bottom: mon.full_rect.bottom,
+            };
+
+            // 1. Simulated zero-sized newly created desktop right-click popup at (0, 0, 0, 0)
+            let zero_popup = CreateWindowExW(
+                WS_EX_TOPMOST | WS_EX_NOREDIRECTIONBITMAP,
+                cls_name,
+                w!("PopupHost"),
+                WS_POPUP | WS_VISIBLE | WS_CLIPSIBLINGS | WS_CLIPCHILDREN,
+                0,
+                0,
+                0,
+                0,
+                None,
+                None,
+                hinst,
+                None,
+            )
+            .expect("create zero popup");
+            let mut before_zero = RECT::default();
+            let _ = GetWindowRect(zero_popup, &mut before_zero);
+            fit_window_to_work_area(zero_popup, work, true);
+            let mut after_zero = RECT::default();
+            let _ = GetWindowRect(zero_popup, &mut after_zero);
+            assert_eq!(
+                (before_zero.left, before_zero.top, before_zero.right, before_zero.bottom),
+                (after_zero.left, after_zero.top, after_zero.right, after_zero.bottom),
+                "zero-sized popup must NEVER be moved or resized"
+            );
+
+            // 2. Simulated right-click context menu overlapping the top edge
+            let menu_popup = CreateWindowExW(
+                WS_EX_TOPMOST | WS_EX_NOREDIRECTIONBITMAP,
+                cls_name,
+                w!("PopupHost"),
+                WS_POPUP | WS_VISIBLE,
+                mon.full_rect.left + 120,
+                mon.full_rect.top + 8,
+                260,
+                380,
+                None,
+                None,
+                hinst,
+                None,
+            )
+            .expect("create menu popup");
+            let mut before_menu = RECT::default();
+            let _ = GetWindowRect(menu_popup, &mut before_menu);
+            fit_window_to_work_area(menu_popup, work, true);
+            let mut after_menu = RECT::default();
+            let _ = GetWindowRect(menu_popup, &mut after_menu);
+            assert_eq!(
+                (before_menu.left, before_menu.top, before_menu.right, before_menu.bottom),
+                (after_menu.left, after_menu.top, after_menu.right, after_menu.bottom),
+                "desktop right-click popup menu must NEVER be moved by fit_window_to_work_area"
+            );
+
+            // 3. Normal overlapped application window overlapping the top Menu Bar SHOULD fit below work.top
+            let normal_app = CreateWindowExW(
+                WINDOW_EX_STYLE(0),
+                cls_name,
+                w!("Normal App Window"),
+                WS_OVERLAPPEDWINDOW | WS_VISIBLE,
+                mon.full_rect.left + 100,
+                mon.full_rect.top,
+                640,
+                420,
+                None,
+                None,
+                hinst,
+                None,
+            )
+            .expect("create normal app");
+            fit_window_to_work_area(normal_app, work, true);
+            let ext_after = get_visible_window_rect(normal_app).unwrap();
+            assert!(
+                ext_after.top >= work.top - 1,
+                "normal app window should be fitted below Menu Bar (ext.top={}, work.top={})",
+                ext_after.top,
+                work.top
+            );
+
+            let _ = DestroyWindow(zero_popup);
+            let _ = DestroyWindow(menu_popup);
+            let _ = DestroyWindow(normal_app);
+            let _ = UnregisterClassW(cls_name, hinst);
+
+            // 4. Verify is_popup_menu_active detects a visible Xaml_WindowedPopupClass even when
+            //    a hidden pooled instance exists ahead of it in Z-order.
+            let xaml_cls = w!("Xaml_WindowedPopupClass");
+            let xaml_wc = WNDCLASSW {
+                lpfnWndProc: Some(test_wnd_proc),
+                hInstance: hinst,
+                lpszClassName: xaml_cls,
+                ..Default::default()
+            };
+            let xaml_atom = RegisterClassW(&xaml_wc);
+            assert_ne!(xaml_atom, 0, "RegisterClassW(Xaml_WindowedPopupClass) failed");
+
+            let hidden_pool = CreateWindowExW(
+                WS_EX_TOPMOST | WS_EX_NOREDIRECTIONBITMAP,
+                xaml_cls,
+                w!("PopupHost"),
+                WS_POPUP, // hidden
+                0,
+                0,
+                100,
+                100,
+                None,
+                None,
+                hinst,
+                None,
+            )
+            .expect("create hidden pooled popup");
+            assert!(
+                !is_popup_menu_active(),
+                "hidden pooled Xaml_WindowedPopupClass must not trigger is_popup_menu_active"
+            );
+
+            let visible_menu = CreateWindowExW(
+                WS_EX_TOPMOST | WS_EX_NOREDIRECTIONBITMAP,
+                xaml_cls,
+                w!("PopupHost"),
+                WS_POPUP | WS_VISIBLE,
+                200,
+                200,
+                240,
+                320,
+                None,
+                None,
+                hinst,
+                None,
+            )
+            .expect("create visible xaml context menu");
+            assert!(
+                is_popup_menu_active(),
+                "visible Xaml_WindowedPopupClass must trigger is_popup_menu_active"
+            );
+
+            let _ = DestroyWindow(visible_menu);
+            let _ = DestroyWindow(hidden_pool);
+            let _ = UnregisterClassW(xaml_cls, hinst);
+            assert!(
+                !is_popup_menu_active(),
+                "after destroying popup menus, is_popup_menu_active must return false"
+            );
+        }
     }
 }

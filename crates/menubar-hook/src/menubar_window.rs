@@ -5,7 +5,7 @@ use glassforge_common::dwm::apply_overlay_acrylic;
 use glassforge_common::graphics::GlassCanvas;
 use glassforge_common::taskbar::{
     compute_tahoe_menubar_height, compute_tahoe_work_area, fit_all_open_windows_to_work_area,
-    get_primary_monitor_info,
+    get_primary_monitor_info, get_work_area,
 };
 use glassforge_common::{
     GlassConfig, HOST_ACTION_OPEN_STUDIO, HOST_ACTION_OPEN_TRAY_MANAGER, HOST_ACTION_QUIT_APP,
@@ -34,12 +34,12 @@ use windows::Win32::UI::Shell::{
 };
 use windows::Win32::UI::WindowsAndMessaging::{
     AppendMenuW, CreatePopupMenu, CreateWindowExW, DefWindowProcW, DestroyMenu, DestroyWindow,
-    GetClientRect, GetWindowLongPtrW, KillTimer, LoadCursorW, PostQuitMessage, RegisterClassW,
-    SetForegroundWindow, SetTimer, SetWindowLongPtrW, SetWindowPos, TrackPopupMenu,
-    CS_HREDRAW, CS_VREDRAW, GWLP_USERDATA, HWND_TOPMOST, IDC_ARROW, MF_CHECKED, MF_SEPARATOR,
-    MF_STRING, SWP_NOACTIVATE, SW_SHOW, TPM_LEFTALIGN, TPM_RETURNCMD, TPM_TOPALIGN, WM_APP,
-    WM_DESTROY, WM_LBUTTONDOWN, WM_MOUSEMOVE, WM_PAINT, WM_TIMER, WNDCLASSW,
-    WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW, WS_EX_TOPMOST, WS_POPUP, WS_VISIBLE,
+    GetClientRect, GetWindowLongPtrW, GetWindowRect, KillTimer, LoadCursorW, PostMessageW,
+    PostQuitMessage, RegisterClassW, SetForegroundWindow, SetTimer, SetWindowLongPtrW,
+    SetWindowPos, TrackPopupMenu, CS_HREDRAW, CS_VREDRAW, GWLP_USERDATA, HWND_TOPMOST, IDC_ARROW,
+    MF_CHECKED, MF_SEPARATOR, MF_STRING, SWP_NOACTIVATE, SW_SHOW, TPM_LEFTALIGN, TPM_RETURNCMD,
+    TPM_TOPALIGN, WM_APP, WM_DESTROY, WM_LBUTTONDOWN, WM_MOUSEMOVE, WM_NULL, WM_PAINT, WM_TIMER,
+    WNDCLASSW, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW, WS_EX_TOPMOST, WS_POPUP, WS_VISIBLE,
 };
 
 use crate::control_center::ControlCenterWindow;
@@ -436,6 +436,7 @@ fn show_tahoe_system_menu(hwnd: HWND, st: &MenuBarState, anchor_x: i32, anchor_y
             None,
         )
         .0 as u32;
+        let _ = PostMessageW(hwnd, WM_NULL, WPARAM(0), LPARAM(0));
         let _ = DestroyMenu(menu);
 
         match cmd {
@@ -496,6 +497,7 @@ fn show_dropdown_menu(hwnd: HWND, idx: usize, anchor_x: i32, anchor_y: i32) {
             None,
         )
         .0 as u32;
+        let _ = PostMessageW(hwnd, WM_NULL, WPARAM(0), LPARAM(0));
         let _ = DestroyMenu(menu);
 
         match cmd {
@@ -968,7 +970,21 @@ unsafe extern "system" fn menubar_wnd_proc(
         }
         WM_APPBAR_CALLBACK => {
             if wparam.0 as u32 == ABN_POSCHANGED {
-                register_or_position_top_appbar(hwnd, st);
+                let mon = get_primary_monitor_info();
+                let dpi = mon.dpi_scale.clamp(1.0, 2.5);
+                let bar_h = compute_tahoe_menubar_height(dpi);
+                let mut cur_rc = RECT::default();
+                let _ = GetWindowRect(hwnd, &mut cur_rc);
+                let work = get_work_area();
+                let already_aligned = st.appbar_registered
+                    && cur_rc.left == mon.full_rect.left
+                    && cur_rc.top == mon.full_rect.top
+                    && cur_rc.right == mon.full_rect.right
+                    && cur_rc.bottom == mon.full_rect.top + bar_h
+                    && (work.top - (mon.full_rect.top + bar_h)).abs() <= 1;
+                if !already_aligned {
+                    register_or_position_top_appbar(hwnd, st);
+                }
             }
             LRESULT(0)
         }

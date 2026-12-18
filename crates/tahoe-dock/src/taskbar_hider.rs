@@ -5,7 +5,7 @@ use std::time::Duration;
 
 use glassforge_common::taskbar::{
     compute_tahoe_work_area, find_all_taskbar_windows, fit_all_open_windows_to_work_area,
-    get_taskbar_appbar_state, get_work_area, save_shell_backup_if_missing,
+    get_taskbar_appbar_state, get_work_area, is_popup_menu_active, save_shell_backup_if_missing,
     set_taskbar_appbar_state, set_taskbar_autohide_state, set_work_area, take_shell_backup,
 };
 use glassforge_common::GlassConfig;
@@ -104,9 +104,13 @@ impl TaskbarHider {
                         }
 
                         // Periodically verify Explorer hasn't re-created a 48px empty bottom strip
-                        // or cleared the top Menu Bar reservation.
+                        // or cleared the top Menu Bar reservation. Never broadcast SPI_SETWORKAREA
+                        // while a desktop or app right-click context menu is active.
                         ticks = ticks.wrapping_add(1);
-                        if ticks % 5 == 0 && wa_flag.load(Ordering::Relaxed) {
+                        if ticks % 5 == 0
+                            && wa_flag.load(Ordering::Relaxed)
+                            && !is_popup_menu_active()
+                        {
                             let expected = compute_tahoe_work_area(mb_flag.load(Ordering::Relaxed));
                             let cur = get_work_area();
                             let drifted = (cur.top - expected.top).abs() > 2

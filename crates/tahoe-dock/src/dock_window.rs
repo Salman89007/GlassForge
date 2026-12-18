@@ -5,7 +5,8 @@ use glassforge_common::dwm::apply_overlay_acrylic;
 use glassforge_common::graphics::{convert_bgra_to_clear_glass, GlassCanvas};
 use glassforge_common::taskbar::{
     compute_tahoe_menubar_height, get_primary_monitor_info, get_window_class_name,
-    is_normal_app_window,
+    has_popup_or_overlay_styles, is_excluded_window_class, is_normal_app_window,
+    is_popup_menu_active,
 };
 use glassforge_common::{
     GlassConfig, DOCK_POS_LEFT, DOCK_POS_RIGHT, HOST_ACTION_OPEN_STUDIO, HOST_ACTION_QUIT_APP,
@@ -36,15 +37,15 @@ use windows::Win32::UI::Input::KeyboardAndMouse::{
 };
 use windows::Win32::UI::WindowsAndMessaging::{
     AppendMenuW, CreatePopupMenu, CreateWindowExW, DefWindowProcW, DestroyMenu, DestroyWindow,
-    FindWindowW, GetClientRect, GetCursorPos, GetForegroundWindow, GetWindowLongPtrW,
-    GetWindowThreadProcessId, IsIconic, IsWindow, KillTimer, LoadCursorW, PostMessageW,
-    PostQuitMessage, RegisterClassW, SetForegroundWindow, SetTimer, SetWindowLongPtrW,
-    SetWindowPos, ShowWindow, TrackPopupMenu, CS_HREDRAW, CS_VREDRAW, EVENT_SYSTEM_FOREGROUND,
-    EVENT_SYSTEM_MINIMIZESTART, GWLP_USERDATA, HWND_TOPMOST, IDC_ARROW, MF_CHECKED, MF_SEPARATOR,
-    MF_STRING, OBJID_WINDOW, SWP_NOACTIVATE, SW_HIDE, SW_SHOWNOACTIVATE, TPM_BOTTOMALIGN,
-    TPM_LEFTALIGN, TPM_RETURNCMD, WINEVENT_OUTOFCONTEXT, WM_APP, WM_DESTROY, WM_LBUTTONDOWN,
-    WM_MOUSEMOVE, WM_PAINT, WM_RBUTTONUP, WM_TIMER, WNDCLASSW, WS_EX_NOACTIVATE,
-    WS_EX_TOOLWINDOW, WS_EX_TOPMOST, WS_POPUP,
+    FindWindowW, GetClientRect, GetCursorPos, GetForegroundWindow, GetWindow, GetWindowLongPtrW,
+    GetWindowThreadProcessId, IsIconic, IsWindow, IsWindowVisible, KillTimer, LoadCursorW,
+    PostMessageW, PostQuitMessage, RegisterClassW, SetForegroundWindow, SetTimer,
+    SetWindowLongPtrW, SetWindowPos, ShowWindow, TrackPopupMenu, CS_HREDRAW, CS_VREDRAW,
+    EVENT_SYSTEM_FOREGROUND, EVENT_SYSTEM_MINIMIZESTART, GWL_EXSTYLE, GWL_STYLE, GWLP_USERDATA,
+    GW_OWNER, HWND_TOPMOST, IDC_ARROW, MF_CHECKED, MF_SEPARATOR, MF_STRING, OBJID_WINDOW,
+    SWP_NOACTIVATE, SW_HIDE, SW_SHOWNOACTIVATE, TPM_BOTTOMALIGN, TPM_LEFTALIGN, TPM_RETURNCMD,
+    WINEVENT_OUTOFCONTEXT, WM_APP, WM_DESTROY, WM_LBUTTONDOWN, WM_MOUSEMOVE, WM_NULL, WM_PAINT,
+    WM_RBUTTONUP, WM_TIMER, WNDCLASSW, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW, WS_EX_TOPMOST, WS_POPUP,
 };
 
 use crate::apps::{
@@ -460,7 +461,7 @@ impl DockState {
             }
         }
         let fg = unsafe { GetForegroundWindow() };
-        if !fg.is_invalid() {
+        if !fg.is_invalid() && is_animatable_minimize_window(fg) {
             record_window_rect(fg);
         }
     }
@@ -473,7 +474,9 @@ impl DockState {
                 self.apply_slide_position(hwnd);
             }
             unsafe {
-                let _ = ShowWindow(hwnd, SW_SHOWNOACTIVATE);
+                if !IsWindowVisible(hwnd).as_bool() {
+                    let _ = ShowWindow(hwnd, SW_SHOWNOACTIVATE);
+                }
             }
             return;
         }
@@ -501,7 +504,10 @@ impl DockState {
             self.startup_peek_ticks -= 1;
             self.autohide_target_visible = true;
         } else if near_edge {
-            self.autohide_target_visible = true;
+            // Do not auto-reveal a hidden dock on top of an active desktop right-click menu
+            if self.autohide_progress > 0.05 || !is_popup_menu_active() {
+                self.autohide_target_visible = true;
+            }
         } else if !inside_dock {
             self.autohide_target_visible = false;
         }
@@ -559,26 +565,21 @@ impl DockState {
 
 fn is_animatable_minimize_window(hwnd: HWND) -> bool {
     let class = get_window_class_name(hwnd);
-    if matches!(
-        class.as_str(),
-        "GlassForgeDockWnd"
-            | "GlassForgeDockTipWnd"
-            | "GlassForgeMenuBarWnd"
-            | "GlassForgeControlCenterWnd"
-            | "GlassForgeGenieAnimWnd"
-            | "Shell_TrayWnd"
-            | "Shell_SecondaryTrayWnd"
-            | "Progman"
-            | "WorkerW"
-    ) {
+    if is_excluded_window_class(&class) {
         return false;
     }
     let mut pid = 0u32;
     unsafe {
         GetWindowThreadProcessId(hwnd, Some(&mut pid));
         if pid == GetCurrentProcessId() {
-            // Allow GlassForge Studio's main window to enjoy the real Magic Lamp minimize too!
-            return true;
+            let style = GetWindowLongPtrW(hwnd, GWL_STYLE) as u32;
+            let ex_style = GetWindowLongPtrW(hwnd, GWL_EXSTYLE) as u32;
+            let has_owner = GetWindow(hwnd, GW_OWNER)
+                .map(|o| !o.is_invalid())
+                .unwrap_or(false);
+            // Allow GlassForge Studio's main window to enjoy the real Magic Lamp minimize,
+            // while excluding any own-process popup/overlay windows.
+            return !has_popup_or_overlay_styles(style, ex_style, has_owner);
         }
     }
     is_normal_app_window(hwnd, true)
@@ -589,11 +590,11 @@ unsafe extern "system" fn dock_win_event_proc(
     event: u32,
     target_hwnd: HWND,
     id_object: i32,
-    _id_child: i32,
+    id_child: i32,
     _event_thread: u32,
     _event_time: u32,
 ) {
-    if id_object != OBJID_WINDOW.0 || target_hwnd.is_invalid() {
+    if id_object != OBJID_WINDOW.0 || id_child != 0 || target_hwnd.is_invalid() {
         return;
     }
     if event == EVENT_SYSTEM_FOREGROUND {
@@ -1200,6 +1201,9 @@ fn show_dock_context_menu(
             y: client_y,
         };
         let _ = ClientToScreen(hwnd, &mut pt);
+        if let Some(tip) = &st.tooltip {
+            tip.hide();
+        }
         let _ = SetForegroundWindow(hwnd);
 
         let cmd = TrackPopupMenu(
@@ -1212,6 +1216,7 @@ fn show_dock_context_menu(
             None,
         )
         .0 as u32;
+        let _ = PostMessageW(hwnd, WM_NULL, WPARAM(0), LPARAM(0));
         let _ = DestroyMenu(menu);
 
         match cmd {

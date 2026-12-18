@@ -1,6 +1,6 @@
 use std::path::Path;
 
-use glassforge_common::taskbar::get_window_class_name;
+use glassforge_common::taskbar::{get_window_class_name, is_excluded_window_class};
 use windows::core::PWSTR;
 use windows::Win32::Foundation::CloseHandle;
 use windows::Win32::Networking::WinInet::{InternetGetConnectedState, INTERNET_CONNECTION};
@@ -9,7 +9,10 @@ use windows::Win32::System::SystemInformation::GetLocalTime;
 use windows::Win32::System::Threading::{
     OpenProcess, QueryFullProcessImageNameW, PROCESS_NAME_FORMAT, PROCESS_QUERY_LIMITED_INFORMATION,
 };
-use windows::Win32::UI::WindowsAndMessaging::{GetForegroundWindow, GetWindowThreadProcessId};
+use windows::Win32::UI::WindowsAndMessaging::{
+    GetForegroundWindow, GetWindowLongPtrW, GetWindowThreadProcessId, GWL_STYLE, WS_CAPTION,
+    WS_POPUP,
+};
 
 #[derive(Debug, Clone)]
 pub struct SystemSnapshot {
@@ -61,18 +64,15 @@ pub fn query_active_app_name(previous: &str) -> String {
             return previous.to_string();
         }
         let cls = get_window_class_name(fg);
-        if matches!(
-            cls.as_str(),
-            "GlassForgeMenuBarWnd"
-                | "GlassForgeControlCenterWnd"
-                | "GlassForgeDockWnd"
-                | "Shell_TrayWnd"
-                | "Shell_SecondaryTrayWnd"
-        ) {
-            return previous.to_string();
-        }
         if matches!(cls.as_str(), "Progman" | "WorkerW") {
             return "Finder".to_string();
+        }
+        if is_excluded_window_class(&cls) {
+            return previous.to_string();
+        }
+        let style = GetWindowLongPtrW(fg, GWL_STYLE) as u32;
+        if (style & WS_POPUP.0) != 0 && (style & WS_CAPTION.0) != WS_CAPTION.0 {
+            return previous.to_string();
         }
 
         let mut pid = 0u32;
