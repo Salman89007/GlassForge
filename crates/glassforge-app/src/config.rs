@@ -16,10 +16,7 @@ pub fn load_config() -> GlassConfig {
         return GlassConfig::default();
     };
     let mut cfg: GlassConfig = serde_json::from_str(&raw).unwrap_or_default();
-    // Always start with clean unapplied state until Apply or --apply is invoked
-    cfg.blur_sigma = cfg.blur_sigma.clamp(4, 48);
-    cfg.corner_radius = cfg.corner_radius.clamp(8, 24);
-    cfg.opacity_percent = cfg.opacity_percent.clamp(20, 85);
+    cfg.clamp_all();
     cfg
 }
 

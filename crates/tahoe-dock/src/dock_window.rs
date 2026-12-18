@@ -4,8 +4,8 @@ use glassforge_common::dwm::apply_overlay_acrylic;
 use glassforge_common::graphics::{convert_bgra_to_clear_glass, GlassCanvas};
 use glassforge_common::taskbar::get_primary_monitor_info;
 use glassforge_common::{
-    GlassConfig, HOST_ACTION_OPEN_STUDIO, HOST_ACTION_QUIT_APP, HOST_ACTION_RESTORE_SHELL,
-    HOST_ACTION_TOGGLE_CLEAR_ICONS,
+    GlassConfig, DOCK_POS_LEFT, DOCK_POS_RIGHT, HOST_ACTION_OPEN_STUDIO, HOST_ACTION_QUIT_APP,
+    HOST_ACTION_RESTORE_SHELL, HOST_ACTION_TOGGLE_CLEAR_ICONS,
 };
 use windows::core::{w, PCWSTR};
 use windows::Win32::Foundation::{HINSTANCE, HWND, LPARAM, LRESULT, POINT, RECT, WPARAM};
@@ -29,17 +29,19 @@ use windows::Win32::UI::Input::KeyboardAndMouse::{
     TrackMouseEvent, TME_LEAVE, TRACKMOUSEEVENT,
 };
 use windows::Win32::UI::WindowsAndMessaging::{
-    AppendMenuW, CreatePopupMenu, CreateWindowExW, DefWindowProcW, DestroyMenu,
-    DestroyWindow, GetClientRect, GetWindowLongPtrW, KillTimer, LoadCursorW, PostQuitMessage,
-    RegisterClassW, SetForegroundWindow, SetTimer, SetWindowLongPtrW, SetWindowPos, ShowWindow,
-    TrackPopupMenu, CS_HREDRAW, CS_VREDRAW, GWLP_USERDATA, HWND_TOPMOST, IDC_ARROW, MF_CHECKED,
-    MF_SEPARATOR, MF_STRING, SWP_NOACTIVATE, SW_HIDE, SW_SHOWNOACTIVATE, TPM_BOTTOMALIGN,
-    TPM_LEFTALIGN, TPM_RETURNCMD, WM_APP, WM_DESTROY, WM_LBUTTONDOWN, WM_MOUSEMOVE,
-    WM_PAINT, WM_RBUTTONUP, WM_TIMER, WNDCLASSW, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW, WS_EX_TOPMOST,
-    WS_POPUP,
+    AppendMenuW, CreatePopupMenu, CreateWindowExW, DefWindowProcW, DestroyMenu, DestroyWindow,
+    GetClientRect, GetCursorPos, GetWindowLongPtrW, KillTimer, LoadCursorW, PostMessageW,
+    PostQuitMessage, RegisterClassW, SetForegroundWindow, SetTimer, SetWindowLongPtrW,
+    SetWindowPos, ShowWindow, TrackPopupMenu, CS_HREDRAW, CS_VREDRAW, GWLP_USERDATA, HWND_TOPMOST,
+    IDC_ARROW, MF_CHECKED, MF_SEPARATOR, MF_STRING, SWP_NOACTIVATE, SW_HIDE, SW_SHOWNOACTIVATE,
+    TPM_BOTTOMALIGN, TPM_LEFTALIGN, TPM_RETURNCMD, WM_APP, WM_DESTROY, WM_LBUTTONDOWN,
+    WM_MOUSEMOVE, WM_PAINT, WM_RBUTTONUP, WM_TIMER, WNDCLASSW, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW,
+    WS_EX_TOPMOST, WS_POPUP,
 };
 
-use crate::apps::{activate_or_launch, build_dock_items, close_item_window, DockItem, DockItemKind, IconCache};
+use crate::apps::{
+    activate_or_launch, build_dock_items, close_item_window, DockItem, DockItemKind, IconCache,
+};
 use crate::dispatch_host_action;
 
 pub const WM_DOCK_UPDATE: u32 = WM_APP + 20;
@@ -50,6 +52,7 @@ const DOCK_CLASS: PCWSTR = w!("GlassForgeDockWnd");
 const TIP_CLASS: PCWSTR = w!("GlassForgeDockTipWnd");
 const TIMER_APPS: usize = 201;
 const TIMER_ANIM: usize = 202;
+const TIMER_AUTOHIDE: usize = 203;
 
 static DOCK_CLASS_REG: OnceLock<()> = OnceLock::new();
 static TIP_CLASS_REG: OnceLock<()> = OnceLock::new();
@@ -114,7 +117,16 @@ impl DockTooltip {
         }
     }
 
-    fn show_at(&self, label: &str, center_screen_x: i32, dock_top_y: i32, config: GlassConfig) {
+    fn show_anchored(
+        &self,
+        label: &str,
+        anchor_x: i32,
+        anchor_y: i32,
+        dock_x: i32,
+        dock_y: i32,
+        dock_w: i32,
+        config: GlassConfig,
+    ) {
         unsafe {
             if self.state_ptr.is_null() {
                 return;
@@ -127,8 +139,13 @@ impl DockTooltip {
                 .round()
                 .clamp(s(66.0, dpi), s(190.0, dpi)) as i32;
             let h = s(28.0, dpi) as i32;
-            let x = center_screen_x - w / 2;
-            let y = dock_top_y - h - s(8.0, dpi) as i32;
+            let gap = s(8.0, dpi) as i32;
+
+            let (x, y) = match config.dock_position {
+                DOCK_POS_LEFT => (dock_x + dock_w + gap, anchor_y - h / 2),
+                DOCK_POS_RIGHT => (dock_x - w - gap, anchor_y - h / 2),
+                _ => (anchor_x - w / 2, dock_y - h - gap),
+            };
 
             let r = s(10.0, dpi) as i32;
             let rgn = CreateRoundRectRgn(0, 0, w + 1, h + 1, r * 2, r * 2);
@@ -182,7 +199,7 @@ unsafe extern "system" fn tip_wnd_proc(
         let h = (rc.bottom - rc.top).max(1);
         if let Some(canvas) = st.canvas.as_mut() {
             if canvas.begin_draw(w, h) {
-                let pal = st.config.palette();
+                let is_dark = st.config.effective_is_dark();
                 canvas.draw_liquid_glass_panel(
                     D2D_RECT_F {
                         left: 0.0,
@@ -194,7 +211,7 @@ unsafe extern "system" fn tip_wnd_proc(
                     &st.config,
                     1.2,
                 );
-                let (r, g, b) = if pal.is_dark {
+                let (r, g, b) = if is_dark {
                     (0.94, 0.96, 0.97)
                 } else {
                     (0.10, 0.11, 0.12)
@@ -236,18 +253,30 @@ struct DockState {
     items: Vec<DockItem>,
     icon_cache: IconCache,
     scales: Vec<f32>,
-    mouse_x: Option<f32>,
+    mouse_axis: Option<f32>,
     hovered_idx: Option<usize>,
     tracking_mouse: bool,
     animating: bool,
+    autohide_target_visible: bool,
+    autohide_progress: f32,
+    startup_peek_ticks: u32,
     canvas: Option<GlassCanvas>,
     tooltip: Option<DockTooltip>,
+    dock_x: i32,
+    dock_y: i32,
     dock_w: i32,
     dock_h: i32,
-    dock_y: i32,
 }
 
 impl DockState {
+    fn is_vertical(&self) -> bool {
+        self.config.dock_position == DOCK_POS_LEFT || self.config.dock_position == DOCK_POS_RIGHT
+    }
+
+    fn base_icon_px(&self) -> f32 {
+        s(self.config.dock_icon_size.clamp(32, 52) as f32, self.dpi_scale)
+    }
+
     fn divider_index(&self) -> usize {
         self.items
             .iter()
@@ -257,54 +286,81 @@ impl DockState {
 
     fn compute_dimensions(&self) -> (i32, i32) {
         let dpi = self.dpi_scale;
-        let pad_x = s(14.0, dpi);
-        let slot = s(52.0, dpi);
-        let gap = s(6.0, dpi);
-        let div_extra = s(18.0, dpi);
+        let icon_base = self.config.dock_icon_size.clamp(32, 52) as f32;
+        let pad = s(13.0, dpi);
+        let slot = s(icon_base + 11.0, dpi);
+        let gap = s(5.0, dpi);
+        let div_extra = s(16.0, dpi);
         let n = self.items.len().max(1) as f32;
-        let w = (pad_x * 2.0 + n * slot + (n - 1.0).max(0.0) * gap + div_extra).round() as i32;
+        let length = (pad * 2.0 + n * slot + (n - 1.0).max(0.0) * gap + div_extra).round() as i32;
+        let thickness = s(icon_base + 26.0, dpi) as i32;
         let mon = get_primary_monitor_info();
-        let clamped_w = w.min((mon.width - 36).max(320));
-        let h = s(68.0, dpi) as i32;
-        (clamped_w, h)
+
+        if self.is_vertical() {
+            let max_h = (mon.height - s(92.0, dpi) as i32).max(260);
+            (thickness, length.min(max_h))
+        } else {
+            let max_w = (mon.width - 36).max(320);
+            (length.min(max_w), thickness)
+        }
     }
 
-    fn slot_centers(&self, width: f32) -> (Vec<f32>, f32) {
+    fn slot_centers(&self, major_len: f32) -> (Vec<f32>, f32) {
         let dpi = self.dpi_scale;
         let n = self.items.len();
         if n == 0 {
-            return (Vec::new(), width * 0.5);
+            return (Vec::new(), major_len * 0.5);
         }
         let div_idx = self.divider_index();
-        let pad_x = s(14.0, dpi);
-        let div_gap = s(18.0, dpi);
-        let avail = (width - pad_x * 2.0 - div_gap).max(40.0);
+        let pad = s(13.0, dpi);
+        let div_gap = s(16.0, dpi);
+        let avail = (major_len - pad * 2.0 - div_gap).max(40.0);
         let step = avail / (n as f32);
 
         let mut centers = Vec::with_capacity(n);
-        let mut x = pad_x + step * 0.5;
-        let mut divider_x = width - pad_x;
+        let mut pos = pad + step * 0.5;
+        let mut divider_pos = major_len - pad;
         for i in 0..n {
             if i == div_idx {
-                divider_x = x - step * 0.5 + div_gap * 0.5;
-                x += div_gap;
+                divider_pos = pos - step * 0.5 + div_gap * 0.5;
+                pos += div_gap;
             }
-            centers.push(x);
-            x += step;
+            centers.push(pos);
+            pos += step;
         }
-        (centers, divider_x)
+        (centers, divider_pos)
     }
 
     fn reposition_window(&mut self, hwnd: HWND) {
         let (w, h) = self.compute_dimensions();
         let mon = get_primary_monitor_info();
         let dpi = self.dpi_scale;
-        let margin_bottom = s(10.0, dpi) as i32;
-        let x = mon.full_rect.left + (mon.width - w) / 2;
-        let y = mon.full_rect.bottom - h - margin_bottom;
+        let edge_margin = s(10.0, dpi) as i32;
+        let top_bar_offset = if self.config.enable_menubar != 0 {
+            s(30.0, dpi) as i32
+        } else {
+            0
+        };
+
+        let (x, y) = match self.config.dock_position {
+            DOCK_POS_LEFT => (
+                mon.full_rect.left + edge_margin,
+                mon.full_rect.top + top_bar_offset + (mon.height - top_bar_offset - h) / 2,
+            ),
+            DOCK_POS_RIGHT => (
+                mon.full_rect.right - w - edge_margin,
+                mon.full_rect.top + top_bar_offset + (mon.height - top_bar_offset - h) / 2,
+            ),
+            _ => (
+                mon.full_rect.left + (mon.width - w) / 2,
+                mon.full_rect.bottom - h - edge_margin,
+            ),
+        };
+
+        self.dock_x = x;
+        self.dock_y = y;
         self.dock_w = w;
         self.dock_h = h;
-        self.dock_y = y;
 
         let pill_r = s((self.config.corner_radius as f32 + 4.0).clamp(14.0, 26.0), dpi) as i32;
         unsafe {
@@ -329,6 +385,97 @@ impl DockState {
             self.reposition_window(hwnd);
             unsafe {
                 let _ = InvalidateRect(hwnd, None, false);
+            }
+        }
+    }
+
+    fn sync_autohide(&mut self, hwnd: HWND) {
+        if self.config.dock_autohide == 0 {
+            self.autohide_target_visible = true;
+            if self.autohide_progress < 1.0 {
+                self.autohide_progress = 1.0;
+                self.apply_slide_position(hwnd);
+            }
+            unsafe {
+                let _ = ShowWindow(hwnd, SW_SHOWNOACTIVATE);
+            }
+            return;
+        }
+
+        let mut pt = POINT::default();
+        let has_cursor = unsafe { GetCursorPos(&mut pt).is_ok() };
+        let mon = get_primary_monitor_info();
+        let dpi = self.dpi_scale;
+        let trigger = s(10.0, dpi) as i32;
+        let keep_band = s(26.0, dpi) as i32;
+
+        let near_edge = has_cursor
+            && match self.config.dock_position {
+                DOCK_POS_LEFT => pt.x <= mon.full_rect.left + trigger,
+                DOCK_POS_RIGHT => pt.x >= mon.full_rect.right - trigger,
+                _ => pt.y >= mon.full_rect.bottom - trigger,
+            };
+        let inside_dock = has_cursor
+            && pt.x >= self.dock_x - keep_band
+            && pt.x <= self.dock_x + self.dock_w + keep_band
+            && pt.y >= self.dock_y - keep_band
+            && pt.y <= self.dock_y + self.dock_h + keep_band;
+
+        if self.startup_peek_ticks > 0 {
+            self.startup_peek_ticks -= 1;
+            self.autohide_target_visible = true;
+        } else if near_edge {
+            self.autohide_target_visible = true;
+        } else if !inside_dock {
+            self.autohide_target_visible = false;
+        }
+
+        let target = if self.autohide_target_visible { 1.0 } else { 0.0 };
+        if (self.autohide_progress - target).abs() > 0.01 {
+            self.autohide_progress += (target - self.autohide_progress) * 0.34;
+            if (self.autohide_progress - target).abs() <= 0.02 {
+                self.autohide_progress = target;
+            }
+            self.apply_slide_position(hwnd);
+        } else if self.autohide_progress <= 0.01 {
+            if let Some(tip) = &self.tooltip {
+                tip.hide();
+            }
+        }
+    }
+
+    fn apply_slide_position(&self, hwnd: HWND) {
+        let p = self.autohide_progress.clamp(0.0, 1.0);
+        let hidden_frac = 1.0 - p;
+        let edge_pad = s(14.0, self.dpi_scale);
+        let (x, y) = match self.config.dock_position {
+            DOCK_POS_LEFT => (
+                self.dock_x - ((self.dock_w as f32 + edge_pad) * hidden_frac).round() as i32,
+                self.dock_y,
+            ),
+            DOCK_POS_RIGHT => (
+                self.dock_x + ((self.dock_w as f32 + edge_pad) * hidden_frac).round() as i32,
+                self.dock_y,
+            ),
+            _ => (
+                self.dock_x,
+                self.dock_y + ((self.dock_h as f32 + edge_pad) * hidden_frac).round() as i32,
+            ),
+        };
+        unsafe {
+            if p <= 0.02 {
+                let _ = ShowWindow(hwnd, SW_HIDE);
+            } else {
+                let _ = SetWindowPos(
+                    hwnd,
+                    HWND_TOPMOST,
+                    x,
+                    y,
+                    self.dock_w,
+                    self.dock_h,
+                    SWP_NOACTIVATE,
+                );
+                let _ = ShowWindow(hwnd, SW_SHOWNOACTIVATE);
             }
         }
     }
@@ -385,28 +532,26 @@ pub fn run_dock_loop(initial_config: GlassConfig, hwnd_tx: std::sync::mpsc::Send
             items: Vec::new(),
             icon_cache: IconCache::default(),
             scales: Vec::new(),
-            mouse_x: None,
+            mouse_axis: None,
             hovered_idx: None,
             tracking_mouse: false,
             animating: false,
+            autohide_target_visible: true,
+            autohide_progress: 1.0,
+            startup_peek_ticks: 90,
             canvas: GlassCanvas::new().ok(),
             tooltip,
+            dock_x: 0,
+            dock_y: mon.full_rect.bottom - s(78.0, dpi) as i32,
             dock_w: 480,
             dock_h: s(68.0, dpi) as i32,
-            dock_y: mon.full_rect.bottom - s(78.0, dpi) as i32,
         });
 
         let raw_ptr = Box::into_raw(boxed);
         SetWindowLongPtrW(hwnd, GWLP_USERDATA, raw_ptr as isize);
 
-        // Unblock caller immediately (< 1ms), then populate apps + position + show asynchronously on this thread
         let _ = hwnd_tx.send(hwnd.0 as isize);
-        let _ = windows::Win32::UI::WindowsAndMessaging::PostMessageW(
-            hwnd,
-            WM_DOCK_INIT,
-            WPARAM(0),
-            LPARAM(0),
-        );
+        let _ = PostMessageW(hwnd, WM_DOCK_INIT, WPARAM(0), LPARAM(0));
 
         let mut msg = windows::Win32::UI::WindowsAndMessaging::MSG::default();
         while windows::Win32::UI::WindowsAndMessaging::GetMessageW(&mut msg, HWND::default(), 0, 0)
@@ -440,7 +585,6 @@ fn draw_fallback_glyph(
     unsafe {
         match glyph {
             1 => {
-                // Finder folder glyph
                 let body = D2D1_ROUNDED_RECT {
                     rect: D2D_RECT_F {
                         left: cx - half,
@@ -465,7 +609,6 @@ fn draw_fallback_glyph(
                 canvas.rt.DrawRoundedRectangle(&body, &brush, 1.8 * dpi, None);
             }
             2 => {
-                // Browser compass
                 canvas.rt.DrawEllipse(
                     &D2D1_ELLIPSE {
                         point: D2D_POINT_2F { x: cx, y: cy },
@@ -477,68 +620,41 @@ fn draw_fallback_glyph(
                     None,
                 );
                 canvas.rt.DrawLine(
-                    D2D_POINT_2F {
-                        x: cx - half * 0.45,
-                        y: cy + half * 0.45,
-                    },
-                    D2D_POINT_2F {
-                        x: cx + half * 0.45,
-                        y: cy - half * 0.45,
-                    },
+                    D2D_POINT_2F { x: cx - half * 0.45, y: cy + half * 0.45 },
+                    D2D_POINT_2F { x: cx + half * 0.45, y: cy - half * 0.45 },
                     &brush,
                     1.8 * dpi,
                     None,
                 );
             }
             3 => {
-                // Terminal prompt >_
                 canvas.rt.DrawLine(
-                    D2D_POINT_2F {
-                        x: cx - half * 0.75,
-                        y: cy - half * 0.45,
-                    },
-                    D2D_POINT_2F {
-                        x: cx - half * 0.15,
-                        y: cy,
-                    },
+                    D2D_POINT_2F { x: cx - half * 0.75, y: cy - half * 0.45 },
+                    D2D_POINT_2F { x: cx - half * 0.15, y: cy },
                     &brush,
                     1.9 * dpi,
                     None,
                 );
                 canvas.rt.DrawLine(
-                    D2D_POINT_2F {
-                        x: cx - half * 0.75,
-                        y: cy + half * 0.45,
-                    },
-                    D2D_POINT_2F {
-                        x: cx - half * 0.15,
-                        y: cy,
-                    },
+                    D2D_POINT_2F { x: cx - half * 0.75, y: cy + half * 0.45 },
+                    D2D_POINT_2F { x: cx - half * 0.15, y: cy },
                     &brush,
                     1.9 * dpi,
                     None,
                 );
                 canvas.rt.DrawLine(
-                    D2D_POINT_2F {
-                        x: cx + half * 0.05,
-                        y: cy + half * 0.42,
-                    },
-                    D2D_POINT_2F {
-                        x: cx + half * 0.75,
-                        y: cy + half * 0.42,
-                    },
+                    D2D_POINT_2F { x: cx + half * 0.05, y: cy + half * 0.42 },
+                    D2D_POINT_2F { x: cx + half * 0.75, y: cy + half * 0.42 },
                     &brush,
                     1.9 * dpi,
                     None,
                 );
             }
             6 => {
-                // GlassForge Stacked Diamond Layers Emblem (matching Studio header icon)
                 let stroke = 1.75 * dpi;
                 let w = half * 0.96;
                 let h_top = half * 0.42;
                 let top_y = cy - half * 0.44;
-                // Top diamond outline
                 let p_n = D2D_POINT_2F { x: cx, y: top_y - h_top };
                 let p_e = D2D_POINT_2F { x: cx + w, y: top_y };
                 let p_s = D2D_POINT_2F { x: cx, y: top_y + h_top };
@@ -547,7 +663,6 @@ fn draw_fallback_glyph(
                 canvas.rt.DrawLine(p_e, p_s, &brush, stroke, None);
                 canvas.rt.DrawLine(p_s, p_w, &brush, stroke, None);
                 canvas.rt.DrawLine(p_w, p_n, &brush, stroke, None);
-                // Middle & bottom layered chevrons
                 for dy in [half * 0.34, half * 0.70] {
                     let l = D2D_POINT_2F { x: cx - w, y: top_y + dy };
                     let m = D2D_POINT_2F { x: cx, y: top_y + dy + h_top };
@@ -557,16 +672,9 @@ fn draw_fallback_glyph(
                 }
             }
             7 => {
-                // Trash bin
                 canvas.rt.DrawLine(
-                    D2D_POINT_2F {
-                        x: cx - half * 0.85,
-                        y: cy - half * 0.55,
-                    },
-                    D2D_POINT_2F {
-                        x: cx + half * 0.85,
-                        y: cy - half * 0.55,
-                    },
+                    D2D_POINT_2F { x: cx - half * 0.85, y: cy - half * 0.55 },
+                    D2D_POINT_2F { x: cx + half * 0.85, y: cy - half * 0.55 },
                     &brush,
                     1.7 * dpi,
                     None,
@@ -584,7 +692,6 @@ fn draw_fallback_glyph(
                 canvas.rt.DrawRoundedRectangle(&bin, &brush, 1.6 * dpi, None);
             }
             _ => {
-                // Generic app square / settings gear ring
                 canvas.rt.DrawEllipse(
                     &D2D1_ELLIPSE {
                         point: D2D_POINT_2F { x: cx, y: cy },
@@ -612,16 +719,19 @@ fn paint_dock(hwnd: HWND, st: &mut DockState) {
     let wf = w as f32;
     let hf = h as f32;
     let dpi = st.dpi_scale;
-
-    let (centers, divider_x) = st.slot_centers(wf);
+    let vertical = st.is_vertical();
+    let major = if vertical { hf } else { wf };
+    let (centers, divider_pos) = st.slot_centers(major);
     let div_idx = st.divider_index();
+    let base_icon_sz = st.base_icon_px();
 
     if let Some(canvas) = st.canvas.as_mut() {
         if canvas.begin_draw(w, h) {
-            let pal = st.config.palette();
+            let is_dark = st.config.effective_is_dark();
+            let (acc_r, acc_g, acc_b) = st.config.accent_rgb_f(false);
+            let (acc_hi_r, acc_hi_g, acc_hi_b) = st.config.accent_rgb_f(is_dark);
             let pill_r = s((st.config.corner_radius as f32 + 4.0).clamp(14.0, 26.0), dpi);
 
-            // 1. Floating Tahoe Liquid Glass Dock Capsule
             canvas.draw_liquid_glass_panel(
                 D2D_RECT_F {
                     left: 0.0,
@@ -634,39 +744,46 @@ fn paint_dock(hwnd: HWND, st: &mut DockState) {
                 0.56,
             );
 
-            // 2. Vertical Glass Divider before GlassForge + Trash
+            // Divider separating apps from GlassForge + Trash
             if div_idx < st.items.len() {
-                let div_alpha = if pal.is_dark { 0.24 } else { 0.36 };
+                let div_alpha = if is_dark { 0.24 } else { 0.36 };
                 if let Ok(div_brush) = canvas.solid_brush(1.0, 1.0, 1.0, div_alpha) {
                     unsafe {
-                        canvas.rt.DrawLine(
-                            D2D_POINT_2F {
-                                x: divider_x,
-                                y: s(14.0, dpi),
-                            },
-                            D2D_POINT_2F {
-                                x: divider_x,
-                                y: hf - s(14.0, dpi),
-                            },
-                            &div_brush,
-                            1.2 * dpi,
-                            None,
-                        );
+                        if vertical {
+                            canvas.rt.DrawLine(
+                                D2D_POINT_2F { x: s(14.0, dpi), y: divider_pos },
+                                D2D_POINT_2F { x: wf - s(14.0, dpi), y: divider_pos },
+                                &div_brush,
+                                1.2 * dpi,
+                                None,
+                            );
+                        } else {
+                            canvas.rt.DrawLine(
+                                D2D_POINT_2F { x: divider_pos, y: s(14.0, dpi) },
+                                D2D_POINT_2F { x: divider_pos, y: hf - s(14.0, dpi) },
+                                &div_brush,
+                                1.2 * dpi,
+                                None,
+                            );
+                        }
                     }
                 }
             }
 
             let clear_mode = st.config.clear_glass_icons != 0;
-            let base_icon_sz = s(42.0, dpi);
-            let center_y_base = hf * 0.5 - s(2.0, dpi);
 
-            // 3. Draw every Tahoe Glass squircle app tile
             for (idx, item) in st.items.iter().enumerate() {
-                let cx = centers[idx];
+                let pos = centers[idx];
                 let scale = st.scales.get(idx).copied().unwrap_or(1.0);
-                let sz = base_icon_sz * scale;
-                let lift = (scale - 1.0) * s(18.0, dpi);
-                let cy = center_y_base - lift;
+                let sz = (base_icon_sz * scale).min((if vertical { wf } else { hf }) - s(10.0, dpi));
+                let lift = (scale - 1.0) * s(14.0, dpi);
+
+                let (cx, cy) = match st.config.dock_position {
+                    DOCK_POS_LEFT => (wf * 0.5 + s(2.0, dpi) + lift * 0.4, pos),
+                    DOCK_POS_RIGHT => (wf * 0.5 - s(2.0, dpi) - lift * 0.4, pos),
+                    _ => (pos, hf * 0.5 - s(2.0, dpi) - lift),
+                };
+
                 let half = sz * 0.5;
                 let tile_rect = D2D_RECT_F {
                     left: cx - half,
@@ -674,7 +791,7 @@ fn paint_dock(hwnd: HWND, st: &mut DockState) {
                     right: cx + half,
                     bottom: cy + half,
                 };
-                let tile_r = (sz * 0.24).clamp(s(8.0, dpi), s(14.0, dpi));
+                let tile_r = (sz * 0.24).clamp(s(7.0, dpi), s(14.0, dpi));
                 let tile_rr = D2D1_ROUNDED_RECT {
                     rect: tile_rect,
                     radiusX: tile_r,
@@ -684,19 +801,16 @@ fn paint_dock(hwnd: HWND, st: &mut DockState) {
                 let is_studio = item.kind == DockItemKind::GlassForgeStudio;
                 let is_hovered = st.hovered_idx == Some(idx);
 
-                // Tile background fill
                 let tile_brush = if is_studio {
-                    canvas.solid_brush(0.0, 0.40, 0.17, if is_hovered { 0.96 } else { 0.86 })
+                    canvas.solid_brush(acc_r, acc_g, acc_b, if is_hovered { 0.98 } else { 0.88 })
                 } else if clear_mode {
-                    if pal.is_dark {
+                    if is_dark {
                         canvas.solid_brush(1.0, 1.0, 1.0, if is_hovered { 0.26 } else { 0.15 })
                     } else {
                         canvas.solid_brush(1.0, 1.0, 1.0, if is_hovered { 0.62 } else { 0.44 })
                     }
-                } else if pal.is_dark {
-                    canvas.solid_brush(0.08, 0.34, 0.19, if is_hovered { 0.82 } else { 0.64 })
                 } else {
-                    canvas.solid_brush(0.0, 0.40, 0.17, if is_hovered { 0.84 } else { 0.72 })
+                    canvas.solid_brush(acc_r, acc_g, acc_b, if is_hovered { 0.88 } else { 0.72 })
                 };
 
                 if let Ok(tb) = tile_brush {
@@ -705,7 +819,7 @@ fn paint_dock(hwnd: HWND, st: &mut DockState) {
                     }
                 }
 
-                // Liquid Glass top specular bevel inside every squircle icon tile
+                // Specular top bevel inside tile
                 let sheen_stops = [
                     D2D1_GRADIENT_STOP {
                         position: 0.0,
@@ -718,12 +832,7 @@ fn paint_dock(hwnd: HWND, st: &mut DockState) {
                     },
                     D2D1_GRADIENT_STOP {
                         position: 0.48,
-                        color: D2D1_COLOR_F {
-                            r: 1.0,
-                            g: 1.0,
-                            b: 1.0,
-                            a: 0.0,
-                        },
+                        color: D2D1_COLOR_F { r: 1.0, g: 1.0, b: 1.0, a: 0.0 },
                     },
                 ];
                 if let Ok(grad) = canvas.vertical_gradient(tile_rect.top, tile_rect.bottom, &sheen_stops) {
@@ -732,10 +841,9 @@ fn paint_dock(hwnd: HWND, st: &mut DockState) {
                     }
                 }
 
-                // Squircle rim border
                 let rim_a = if is_hovered {
                     0.78
-                } else if pal.is_dark {
+                } else if is_dark {
                     0.28
                 } else {
                     0.54
@@ -746,12 +854,11 @@ fn paint_dock(hwnd: HWND, st: &mut DockState) {
                     }
                 }
 
-                // Icon bitmap OR vector fallback glyph
                 let mut drew_bitmap = false;
                 if !is_studio {
                     if let Some(raw_bgra) = &item.icon_bgra {
                         let processed = if clear_mode {
-                            convert_bgra_to_clear_glass(raw_bgra, pal.is_dark)
+                            convert_bgra_to_clear_glass(raw_bgra, is_dark)
                         } else {
                             raw_bgra.clone()
                         };
@@ -784,7 +891,7 @@ fn paint_dock(hwnd: HWND, st: &mut DockState) {
                 if !drew_bitmap {
                     let (gr, gg, gb) = if is_studio || !clear_mode {
                         (1.0, 1.0, 1.0)
-                    } else if pal.is_dark {
+                    } else if is_dark {
                         (0.92, 0.95, 0.94)
                     } else {
                         (0.10, 0.11, 0.12)
@@ -792,23 +899,18 @@ fn paint_dock(hwnd: HWND, st: &mut DockState) {
                     draw_fallback_glyph(canvas, item.fallback_glyph, cx, cy, sz, gr, gg, gb, dpi);
                 }
 
-                // Active running indicator dot beneath running apps
                 if item.is_running {
-                    let dot_brush = if is_studio {
-                        canvas.solid_brush(0.47, 0.86, 0.55, 0.95)
-                    } else if pal.is_dark {
-                        canvas.solid_brush(0.95, 0.97, 0.98, 0.85)
-                    } else {
-                        canvas.solid_brush(0.0, 0.40, 0.17, 0.85)
-                    };
+                    let dot_brush = canvas.solid_brush(acc_hi_r, acc_hi_g, acc_hi_b, 0.92);
                     if let Ok(db) = dot_brush {
+                        let dot_pt = match st.config.dock_position {
+                            DOCK_POS_LEFT => D2D_POINT_2F { x: s(5.5, dpi), y: pos },
+                            DOCK_POS_RIGHT => D2D_POINT_2F { x: wf - s(5.5, dpi), y: pos },
+                            _ => D2D_POINT_2F { x: pos, y: hf - s(5.5, dpi) },
+                        };
                         unsafe {
                             canvas.rt.FillEllipse(
                                 &D2D1_ELLIPSE {
-                                    point: D2D_POINT_2F {
-                                        x: cx,
-                                        y: hf - s(5.5, dpi),
-                                    },
+                                    point: dot_pt,
                                     radiusX: s(2.2, dpi),
                                     radiusY: s(2.2, dpi),
                                 },
@@ -829,17 +931,30 @@ fn paint_dock(hwnd: HWND, st: &mut DockState) {
 }
 
 fn step_magnification_animation(hwnd: HWND, st: &mut DockState) {
-    let wf = st.dock_w as f32;
-    let (centers, _) = st.slot_centers(wf);
-    let influence_radius = s(105.0, st.dpi_scale);
+    let major = if st.is_vertical() {
+        st.dock_h as f32
+    } else {
+        st.dock_w as f32
+    };
+    let (centers, _) = st.slot_centers(major);
+    let influence_radius = s(108.0, st.dpi_scale);
+    let max_boost = if st.config.dock_magnification != 0 {
+        ((st.config.dock_wave_scale_pct.clamp(110, 175) as f32 / 100.0) - 1.0).min(0.45)
+    } else {
+        0.0
+    };
     let mut still_moving = false;
 
-    for (i, center_x) in centers.iter().enumerate() {
-        let target = if let Some(mx) = st.mouse_x {
-            let dist = (mx - *center_x).abs();
-            if dist < influence_radius {
-                let t = (dist / influence_radius) * std::f32::consts::FRAC_PI_2;
-                1.0 + 0.22 * t.cos().powi(2)
+    for (i, center_pos) in centers.iter().enumerate() {
+        let target = if let Some(mpos) = st.mouse_axis {
+            if max_boost > 0.001 {
+                let dist = (mpos - *center_pos).abs();
+                if dist < influence_radius {
+                    let t = (dist / influence_radius) * std::f32::consts::FRAC_PI_2;
+                    1.0 + max_boost * t.cos().powi(2)
+                } else {
+                    1.0
+                }
             } else {
                 1.0
             }
@@ -861,7 +976,7 @@ fn step_magnification_animation(hwnd: HWND, st: &mut DockState) {
         let _ = InvalidateRect(hwnd, None, false);
     }
 
-    if !still_moving && st.mouse_x.is_none() && st.animating {
+    if !still_moving && st.mouse_axis.is_none() && st.animating {
         st.animating = false;
         unsafe {
             let _ = KillTimer(hwnd, TIMER_ANIM);
@@ -869,7 +984,13 @@ fn step_magnification_animation(hwnd: HWND, st: &mut DockState) {
     }
 }
 
-fn show_dock_context_menu(hwnd: HWND, st: &DockState, idx: Option<usize>, client_x: i32, client_y: i32) {
+fn show_dock_context_menu(
+    hwnd: HWND,
+    st: &DockState,
+    idx: Option<usize>,
+    client_x: i32,
+    client_y: i32,
+) {
     unsafe {
         let Ok(menu) = CreatePopupMenu() else {
             return;
@@ -890,7 +1011,7 @@ fn show_dock_context_menu(hwnd: HWND, st: &DockState, idx: Option<usize>, client
             MF_STRING
         };
         let _ = AppendMenuW(menu, icon_flags, 10, w!("Clear Glass App Icons"));
-        let _ = AppendMenuW(menu, MF_STRING, 11, w!("Open GlassForge Studio"));
+        let _ = AppendMenuW(menu, MF_STRING, 11, w!("Open GlassForge Workbench"));
         let _ = AppendMenuW(menu, MF_SEPARATOR, 0, None);
         let _ = AppendMenuW(menu, MF_STRING, 20, w!("Restore Windows 11 Taskbar"));
         let _ = AppendMenuW(menu, MF_STRING, 21, w!("Quit GlassForge"));
@@ -938,14 +1059,19 @@ fn show_dock_context_menu(hwnd: HWND, st: &DockState, idx: Option<usize>, client
     }
 }
 
-fn find_hovered_slot(st: &DockState, mx: f32) -> Option<usize> {
-    let (centers, _) = st.slot_centers(st.dock_w as f32);
-    let half_hit = s(27.0, st.dpi_scale);
+fn find_hovered_slot(st: &DockState, axis_pos: f32) -> Option<usize> {
+    let major = if st.is_vertical() {
+        st.dock_h as f32
+    } else {
+        st.dock_w as f32
+    };
+    let (centers, _) = st.slot_centers(major);
+    let half_hit = st.base_icon_px() * 0.65;
     centers
         .iter()
         .enumerate()
-        .min_by(|(_, a), (_, b)| (mx - **a).abs().total_cmp(&(mx - **b).abs()))
-        .and_then(|(i, cx)| if (mx - *cx).abs() <= half_hit { Some(i) } else { None })
+        .min_by(|(_, a), (_, b)| (axis_pos - **a).abs().total_cmp(&(axis_pos - **b).abs()))
+        .and_then(|(i, c)| if (axis_pos - *c).abs() <= half_hit { Some(i) } else { None })
 }
 
 unsafe extern "system" fn dock_wnd_proc(
@@ -965,8 +1091,12 @@ unsafe extern "system" fn dock_wnd_proc(
             st.items = build_dock_items(&mut st.icon_cache);
             st.scales = vec![1.0f32; st.items.len()];
             st.reposition_window(hwnd);
+            st.autohide_target_visible = true;
+            st.autohide_progress = 1.0;
+            st.startup_peek_ticks = if st.config.dock_autohide != 0 { 90 } else { 0 };
             let _ = ShowWindow(hwnd, SW_SHOWNOACTIVATE);
             let _ = SetTimer(hwnd, TIMER_APPS, 950, None);
+            let _ = SetTimer(hwnd, TIMER_AUTOHIDE, 32, None);
             let _ = InvalidateRect(hwnd, None, false);
             LRESULT(0)
         }
@@ -979,6 +1109,8 @@ unsafe extern "system" fn dock_wnd_proc(
                 st.refresh_items(hwnd);
             } else if wparam.0 == TIMER_ANIM {
                 step_magnification_animation(hwnd, st);
+            } else if wparam.0 == TIMER_AUTOHIDE {
+                st.sync_autohide(hwnd);
             }
             LRESULT(0)
         }
@@ -986,13 +1118,17 @@ unsafe extern "system" fn dock_wnd_proc(
             let cfg_ptr = lparam.0 as *mut GlassConfig;
             if !cfg_ptr.is_null() {
                 let new_cfg = *Box::from_raw(cfg_ptr);
-                let radius_changed = new_cfg.corner_radius != st.config.corner_radius;
+                let layout_changed = new_cfg.corner_radius != st.config.corner_radius
+                    || new_cfg.dock_icon_size != st.config.dock_icon_size
+                    || new_cfg.dock_position != st.config.dock_position
+                    || new_cfg.enable_menubar != st.config.enable_menubar;
                 st.config = new_cfg;
-                if radius_changed {
+                if layout_changed {
                     st.reposition_window(hwnd);
                 } else {
                     apply_overlay_acrylic(hwnd, &st.config, 0.44, true);
                 }
+                st.sync_autohide(hwnd);
                 let _ = InvalidateRect(hwnd, None, false);
             }
             LRESULT(0)
@@ -1003,6 +1139,7 @@ unsafe extern "system" fn dock_wnd_proc(
             }
             let _ = KillTimer(hwnd, TIMER_APPS);
             let _ = KillTimer(hwnd, TIMER_ANIM);
+            let _ = KillTimer(hwnd, TIMER_AUTOHIDE);
             let _ = DestroyWindow(hwnd);
             LRESULT(0)
         }
@@ -1018,22 +1155,44 @@ unsafe extern "system" fn dock_wnd_proc(
                 st.tracking_mouse = true;
             }
             let mx = (lparam.0 & 0xFFFF) as i16 as f32;
-            st.mouse_x = Some(mx);
+            let my = ((lparam.0 >> 16) & 0xFFFF) as i16 as f32;
+            let axis = if st.is_vertical() { my } else { mx };
+            st.mouse_axis = Some(axis);
 
-            let new_hover = find_hovered_slot(st, mx);
+            let new_hover = find_hovered_slot(st, axis);
             if new_hover != st.hovered_idx {
                 st.hovered_idx = new_hover;
                 if let Some(idx) = new_hover {
-                    let (centers, _) = st.slot_centers(st.dock_w as f32);
-                    if let (Some(item), Some(cx), Some(tip)) =
+                    let major = if st.is_vertical() {
+                        st.dock_h as f32
+                    } else {
+                        st.dock_w as f32
+                    };
+                    let (centers, _) = st.slot_centers(major);
+                    if let (Some(item), Some(cpos), Some(tip)) =
                         (st.items.get(idx), centers.get(idx), &st.tooltip)
                     {
-                        let mut pt = POINT {
-                            x: *cx as i32,
-                            y: 0,
+                        let mut pt = if st.is_vertical() {
+                            POINT {
+                                x: 0,
+                                y: *cpos as i32,
+                            }
+                        } else {
+                            POINT {
+                                x: *cpos as i32,
+                                y: 0,
+                            }
                         };
                         let _ = ClientToScreen(hwnd, &mut pt);
-                        tip.show_at(&item.label, pt.x, st.dock_y, st.config);
+                        tip.show_anchored(
+                            &item.label,
+                            pt.x,
+                            pt.y,
+                            st.dock_x,
+                            st.dock_y,
+                            st.dock_w,
+                            st.config,
+                        );
                     }
                 } else if let Some(tip) = &st.tooltip {
                     tip.hide();
@@ -1048,7 +1207,7 @@ unsafe extern "system" fn dock_wnd_proc(
         }
         WM_MOUSELEAVE => {
             st.tracking_mouse = false;
-            st.mouse_x = None;
+            st.mouse_axis = None;
             st.hovered_idx = None;
             if let Some(tip) = &st.tooltip {
                 tip.hide();
@@ -1061,7 +1220,9 @@ unsafe extern "system" fn dock_wnd_proc(
         }
         WM_LBUTTONDOWN => {
             let mx = (lparam.0 & 0xFFFF) as i16 as f32;
-            if let Some(idx) = find_hovered_slot(st, mx) {
+            let my = ((lparam.0 >> 16) & 0xFFFF) as i16 as f32;
+            let axis = if st.is_vertical() { my } else { mx };
+            if let Some(idx) = find_hovered_slot(st, axis) {
                 if let Some(item) = st.items.get(idx) {
                     if item.kind == DockItemKind::GlassForgeStudio {
                         dispatch_host_action(HOST_ACTION_OPEN_STUDIO, 0);
@@ -1075,7 +1236,8 @@ unsafe extern "system" fn dock_wnd_proc(
         WM_RBUTTONUP => {
             let x = (lparam.0 & 0xFFFF) as i16 as i32;
             let y = ((lparam.0 >> 16) & 0xFFFF) as i16 as i32;
-            let idx = find_hovered_slot(st, x as f32);
+            let axis = if st.is_vertical() { y as f32 } else { x as f32 };
+            let idx = find_hovered_slot(st, axis);
             show_dock_context_menu(hwnd, st, idx, x, y);
             LRESULT(0)
         }

@@ -396,7 +396,7 @@ checksum = "92773504d58c093f6de2459af4af33faa518c13451eb8f2b5698ed3d36e7c813"
 
 [[package]]
 name = "dwm-glass"
-version = "1.0.0"
+version = "2.0.0"
 dependencies = [
  "glassforge-common",
  "windows",
@@ -705,7 +705,7 @@ dependencies = [
 
 [[package]]
 name = "glassforge-app"
-version = "1.0.0"
+version = "2.0.0"
 dependencies = [
  "glassforge-common",
  "libloading",
@@ -721,7 +721,7 @@ dependencies = [
 
 [[package]]
 name = "glassforge-common"
-version = "1.0.0"
+version = "2.0.0"
 dependencies = [
  "serde",
  "windows",
@@ -1206,7 +1206,7 @@ dependencies = [
 
 [[package]]
 name = "menubar-hook"
-version = "1.0.0"
+version = "2.0.0"
 dependencies = [
  "glassforge-common",
  "windows",
@@ -2171,7 +2171,7 @@ dependencies = [
 
 [[package]]
 name = "tahoe-dock"
-version = "1.0.0"
+version = "2.0.0"
 dependencies = [
  "glassforge-common",
  "windows",

@@ -4,12 +4,13 @@ use glassforge_common::dwm::apply_overlay_acrylic;
 use glassforge_common::graphics::GlassCanvas;
 use glassforge_common::taskbar::get_primary_monitor_info;
 use glassforge_common::{
-    GlassConfig, HOST_ACTION_OPEN_STUDIO, HOST_ACTION_QUIT_APP, HOST_ACTION_RESTORE_SHELL,
-    HOST_ACTION_SET_PRESET, HOST_ACTION_TOGGLE_CLEAR_ICONS, PRESET_CLEAR, PRESET_MIDNIGHT,
-    PRESET_TINTED,
+    GlassConfig, HOST_ACTION_OPEN_STUDIO, HOST_ACTION_OPEN_TRAY_MANAGER, HOST_ACTION_QUIT_APP,
+    HOST_ACTION_RESTORE_SHELL, HOST_ACTION_SET_PRESET, HOST_ACTION_TOGGLE_CLEAR_ICONS,
+    PRESET_CLEAR, PRESET_MIDNIGHT, PRESET_TINTED, TRAY_BIT_BLUETOOTH, TRAY_BIT_GLASSFORGE,
+    TRAY_BIT_ONEDRIVE, TRAY_BIT_SECURITY, TRAY_BIT_VOLUME, TRAY_BIT_WIFI,
 };
 use windows::core::{w, PCWSTR};
-use windows::Win32::Foundation::{HINSTANCE, HWND, LPARAM, LRESULT, POINT, RECT, WPARAM};
+use windows::Win32::Foundation::{HINSTANCE, HWND, LPARAM, LRESULT, RECT, WPARAM};
 use windows::Win32::Graphics::Direct2D::Common::{D2D_POINT_2F, D2D_RECT_F};
 use windows::Win32::Graphics::Direct2D::{D2D1_ELLIPSE, D2D1_ROUNDED_RECT};
 use windows::Win32::Graphics::DirectWrite::{
@@ -54,6 +55,7 @@ pub struct MenuBarState {
     canvas: Option<GlassCanvas>,
     control_center: Option<ControlCenterWindow>,
     hover_item: i32,
+    overflow_expanded: bool,
 }
 
 fn s(v: f32, dpi: f32) -> f32 {
@@ -117,6 +119,7 @@ pub fn run_menubar_loop(
             canvas: GlassCanvas::new().ok(),
             control_center: cc,
             hover_item: -1,
+            overflow_expanded: false,
         });
         let raw_ptr = Box::into_raw(boxed);
         SetWindowLongPtrW(hwnd, GWLP_USERDATA, raw_ptr as isize);
@@ -148,11 +151,19 @@ pub fn run_menubar_loop(
     }
 }
 
+#[derive(Clone, Copy)]
+struct TraySlot {
+    bit: u32,
+    id: i32,
+    rect: D2D_RECT_F,
+}
+
 struct BarLayout {
     logo: D2D_RECT_F,
     app_name: D2D_RECT_F,
-    menus: [D2D_RECT_F; 4], // File, Edit, View, Window
-    wifi: D2D_RECT_F,
+    menus: [D2D_RECT_F; 4],
+    overflow_btn: Option<D2D_RECT_F>,
+    tray_slots: Vec<TraySlot>,
     battery: Option<D2D_RECT_F>,
     control_center: D2D_RECT_F,
     clock: D2D_RECT_F,
@@ -173,7 +184,8 @@ fn compute_layout(st: &MenuBarState, w: f32, h: f32) -> BarLayout {
     };
     x = logo.right + s(4.0, dpi);
 
-    let app_w = ((st.snapshot.active_app.len() as f32 * 7.8 + 18.0) * dpi).clamp(s(62.0, dpi), s(165.0, dpi));
+    let app_w = ((st.snapshot.active_app.len() as f32 * 7.8 + 18.0) * dpi)
+        .clamp(s(62.0, dpi), s(165.0, dpi));
     let app_name = D2D_RECT_F {
         left: x,
         top,
@@ -195,7 +207,8 @@ fn compute_layout(st: &MenuBarState, w: f32, h: f32) -> BarLayout {
         x = menus[i].right + s(2.0, dpi);
     }
 
-    // Right side (from right to left)
+    // Right side (right to left)
+    let tray_gap = s((st.config.tray_icon_spacing as f32).clamp(4.0, 16.0) * 0.5, dpi);
     let mut rx = w - s(10.0, dpi);
     let clock_w = s(98.0, dpi);
     let clock = D2D_RECT_F {
@@ -206,42 +219,81 @@ fn compute_layout(st: &MenuBarState, w: f32, h: f32) -> BarLayout {
     };
     rx = clock.left - s(4.0, dpi);
 
-    let cc_w = s(32.0, dpi);
+    let cc_w = s(30.0, dpi);
     let control_center = D2D_RECT_F {
         left: rx - cc_w,
         top,
         right: rx,
         bottom: bot,
     };
-    rx = control_center.left - s(4.0, dpi);
+    rx = control_center.left - tray_gap;
 
     let battery = if st.snapshot.battery_percent.is_some() {
-        let bw = s(52.0, dpi);
+        let bw = s(48.0, dpi);
         let r = D2D_RECT_F {
             left: rx - bw,
             top,
             right: rx,
             bottom: bot,
         };
-        rx = r.left - s(4.0, dpi);
+        rx = r.left - tray_gap;
         Some(r)
     } else {
         None
     };
 
-    let wifi_w = s(30.0, dpi);
-    let wifi = D2D_RECT_F {
-        left: rx - wifi_w,
-        top,
-        right: rx,
-        bottom: bot,
+    // Bridged tray icons ordered right-to-left (Bluetooth, OneDrive, Security, Volume, Wi-Fi, GlassForge)
+    let all_bits = [
+        (TRAY_BIT_BLUETOOTH, 25),
+        (TRAY_BIT_ONEDRIVE, 24),
+        (TRAY_BIT_SECURITY, 23),
+        (TRAY_BIT_VOLUME, 22),
+        (TRAY_BIT_WIFI, 21),
+        (TRAY_BIT_GLASSFORGE, 20),
+    ];
+
+    let mask = if (st.config.menubar_hook_mask & 0b0001) == 0 {
+        0
+    } else {
+        st.config.tray_mask
+    };
+    let has_hidden = (mask & 0b11_1111) != 0b11_1111;
+    let slot_w = s(24.0, dpi);
+    let mut tray_slots = Vec::with_capacity(6);
+
+    for (bit, id) in all_bits {
+        let show = (mask & bit) != 0 || (st.overflow_expanded && st.config.tray_auto_collapse != 0);
+        if show {
+            let r = D2D_RECT_F {
+                left: rx - slot_w,
+                top,
+                right: rx,
+                bottom: bot,
+            };
+            tray_slots.push(TraySlot { bit, id, rect: r });
+            rx = r.left - tray_gap;
+        }
+    }
+
+    let overflow_btn = if st.config.tray_auto_collapse != 0 && has_hidden {
+        let ow = s(20.0, dpi);
+        let r = D2D_RECT_F {
+            left: rx - ow,
+            top,
+            right: rx,
+            bottom: bot,
+        };
+        Some(r)
+    } else {
+        None
     };
 
     BarLayout {
         logo,
         app_name,
         menus,
-        wifi,
+        overflow_btn,
+        tray_slots,
         battery,
         control_center,
         clock,
@@ -265,7 +317,8 @@ fn show_tahoe_system_menu(hwnd: HWND, st: &MenuBarState, anchor_x: i32, anchor_y
         let Ok(menu) = CreatePopupMenu() else {
             return;
         };
-        let _ = AppendMenuW(menu, MF_STRING, 1, w!("Open GlassForge Studio"));
+        let _ = AppendMenuW(menu, MF_STRING, 1, w!("Open GlassForge Workbench"));
+        let _ = AppendMenuW(menu, MF_STRING, 2, w!("System Tray & Quick Toggles..."));
         let _ = AppendMenuW(menu, MF_SEPARATOR, 0, None);
 
         let clear_flags = if st.config.preset == PRESET_CLEAR {
@@ -315,6 +368,7 @@ fn show_tahoe_system_menu(hwnd: HWND, st: &MenuBarState, anchor_x: i32, anchor_y
 
         match cmd {
             1 => dispatch_host_action(HOST_ACTION_OPEN_STUDIO, 0),
+            2 => dispatch_host_action(HOST_ACTION_OPEN_TRAY_MANAGER, 0),
             10 => dispatch_host_action(HOST_ACTION_SET_PRESET, PRESET_CLEAR),
             11 => dispatch_host_action(HOST_ACTION_SET_PRESET, PRESET_TINTED),
             12 => dispatch_host_action(HOST_ACTION_SET_PRESET, PRESET_MIDNIGHT),
@@ -335,28 +389,25 @@ fn show_dropdown_menu(hwnd: HWND, idx: usize, anchor_x: i32, anchor_y: i32) {
         };
         match idx {
             0 => {
-                // File
                 let _ = AppendMenuW(menu, MF_STRING, 101, w!("New Finder Window"));
                 let _ = AppendMenuW(menu, MF_STRING, 102, w!("New Terminal Window"));
                 let _ = AppendMenuW(menu, MF_SEPARATOR, 0, None);
-                let _ = AppendMenuW(menu, MF_STRING, 103, w!("Open GlassForge Studio"));
+                let _ = AppendMenuW(menu, MF_STRING, 103, w!("Open GlassForge Workbench"));
             }
             1 => {
-                // Edit
-                let _ = AppendMenuW(menu, MF_STRING, 201, w!("Open Clipboard Settings"));
-                let _ = AppendMenuW(menu, MF_STRING, 202, w!("Open Personalization"));
+                let _ = AppendMenuW(menu, MF_STRING, 201, w!("Clipboard Settings"));
+                let _ = AppendMenuW(menu, MF_STRING, 202, w!("Personalization"));
             }
             2 => {
-                // View
                 let _ = AppendMenuW(menu, MF_STRING, 301, w!("Clear Glass Mode"));
                 let _ = AppendMenuW(menu, MF_STRING, 302, w!("Tinted Mist Mode"));
                 let _ = AppendMenuW(menu, MF_STRING, 303, w!("Midnight Glass Mode"));
                 let _ = AppendMenuW(menu, MF_SEPARATOR, 0, None);
                 let _ = AppendMenuW(menu, MF_STRING, 304, w!("Toggle Clear Glass Icons"));
+                let _ = AppendMenuW(menu, MF_STRING, 305, w!("System Tray Manager..."));
             }
             _ => {
-                // Window
-                let _ = AppendMenuW(menu, MF_STRING, 401, w!("Open GlassForge Studio"));
+                let _ = AppendMenuW(menu, MF_STRING, 401, w!("Open GlassForge Workbench"));
                 let _ = AppendMenuW(menu, MF_STRING, 402, w!("Task Manager"));
                 let _ = AppendMenuW(menu, MF_SEPARATOR, 0, None);
                 let _ = AppendMenuW(menu, MF_STRING, 403, w!("Restore Windows 11 Taskbar"));
@@ -385,9 +436,122 @@ fn show_dropdown_menu(hwnd: HWND, idx: usize, anchor_x: i32, anchor_y: i32) {
             302 => dispatch_host_action(HOST_ACTION_SET_PRESET, PRESET_TINTED),
             303 => dispatch_host_action(HOST_ACTION_SET_PRESET, PRESET_MIDNIGHT),
             304 => dispatch_host_action(HOST_ACTION_TOGGLE_CLEAR_ICONS, 0),
+            305 => dispatch_host_action(HOST_ACTION_OPEN_TRAY_MANAGER, 0),
             402 => open_shell_target("taskmgr.exe"),
             403 => dispatch_host_action(HOST_ACTION_RESTORE_SHELL, 0),
             _ => {}
+        }
+    }
+}
+
+fn draw_tray_glyph(
+    canvas: &GlassCanvas,
+    bit: u32,
+    rect: D2D_RECT_F,
+    dpi: f32,
+    fg: &windows::Win32::Graphics::Direct2D::ID2D1SolidColorBrush,
+    accent: &windows::Win32::Graphics::Direct2D::ID2D1SolidColorBrush,
+    monochrome: bool,
+    wifi_ok: bool,
+) {
+    let cx = (rect.left + rect.right) * 0.5;
+    let cy = (rect.top + rect.bottom) * 0.5;
+    let stroke = 1.35 * dpi;
+    let b = if monochrome { fg } else { accent };
+
+    unsafe {
+        match bit {
+            TRAY_BIT_GLASSFORGE => {
+                let w = s(5.5, dpi);
+                let h = s(2.4, dpi);
+                let ty = cy - s(2.4, dpi);
+                canvas.rt.DrawLine(D2D_POINT_2F { x: cx, y: ty - h }, D2D_POINT_2F { x: cx + w, y: ty }, b, stroke, None);
+                canvas.rt.DrawLine(D2D_POINT_2F { x: cx + w, y: ty }, D2D_POINT_2F { x: cx, y: ty + h }, b, stroke, None);
+                canvas.rt.DrawLine(D2D_POINT_2F { x: cx, y: ty + h }, D2D_POINT_2F { x: cx - w, y: ty }, b, stroke, None);
+                canvas.rt.DrawLine(D2D_POINT_2F { x: cx - w, y: ty }, D2D_POINT_2F { x: cx, y: ty - h }, b, stroke, None);
+                canvas.rt.DrawLine(D2D_POINT_2F { x: cx - w, y: ty + s(3.2, dpi) }, D2D_POINT_2F { x: cx, y: ty + s(3.2, dpi) + h }, b, stroke, None);
+                canvas.rt.DrawLine(D2D_POINT_2F { x: cx, y: ty + s(3.2, dpi) + h }, D2D_POINT_2F { x: cx + w, y: ty + s(3.2, dpi) }, b, stroke, None);
+            }
+            TRAY_BIT_WIFI => {
+                let wy = cy + s(3.2, dpi);
+                let col = if wifi_ok { fg } else { b };
+                canvas.rt.FillEllipse(
+                    &D2D1_ELLIPSE {
+                        point: D2D_POINT_2F { x: cx, y: wy },
+                        radiusX: s(1.4, dpi),
+                        radiusY: s(1.4, dpi),
+                    },
+                    col,
+                );
+                for (i, span) in [(1, 4.0f32), (2, 6.8f32)] {
+                    let ya = wy - s(i as f32 * 2.8, dpi);
+                    let half = s(span, dpi);
+                    canvas.rt.DrawLine(D2D_POINT_2F { x: cx - half, y: ya + s(0.9, dpi) }, D2D_POINT_2F { x: cx, y: ya - s(1.1, dpi) }, col, stroke, None);
+                    canvas.rt.DrawLine(D2D_POINT_2F { x: cx, y: ya - s(1.1, dpi) }, D2D_POINT_2F { x: cx + half, y: ya + s(0.9, dpi) }, col, stroke, None);
+                }
+            }
+            TRAY_BIT_VOLUME => {
+                // Speaker trapezoid + sound wave
+                let sx = cx - s(4.5, dpi);
+                canvas.rt.FillRectangle(
+                    &D2D_RECT_F {
+                        left: sx,
+                        top: cy - s(2.2, dpi),
+                        right: sx + s(3.2, dpi),
+                        bottom: cy + s(2.2, dpi),
+                    },
+                    fg,
+                );
+                canvas.rt.DrawLine(D2D_POINT_2F { x: sx + s(2.8, dpi), y: cy - s(2.0, dpi) }, D2D_POINT_2F { x: sx + s(6.2, dpi), y: cy - s(4.6, dpi) }, fg, stroke, None);
+                canvas.rt.DrawLine(D2D_POINT_2F { x: sx + s(6.2, dpi), y: cy - s(4.6, dpi) }, D2D_POINT_2F { x: sx + s(6.2, dpi), y: cy + s(4.6, dpi) }, fg, stroke, None);
+                canvas.rt.DrawLine(D2D_POINT_2F { x: sx + s(6.2, dpi), y: cy + s(4.6, dpi) }, D2D_POINT_2F { x: sx + s(2.8, dpi), y: cy + s(2.0, dpi) }, fg, stroke, None);
+                canvas.rt.DrawLine(D2D_POINT_2F { x: cx + s(3.8, dpi), y: cy - s(2.8, dpi) }, D2D_POINT_2F { x: cx + s(3.8, dpi), y: cy + s(2.8, dpi) }, b, stroke, None);
+            }
+            TRAY_BIT_SECURITY => {
+                // Shield outline
+                let w = s(4.6, dpi);
+                let h = s(5.6, dpi);
+                canvas.rt.DrawLine(D2D_POINT_2F { x: cx, y: cy - h }, D2D_POINT_2F { x: cx + w, y: cy - h * 0.55 }, b, stroke, None);
+                canvas.rt.DrawLine(D2D_POINT_2F { x: cx + w, y: cy - h * 0.55 }, D2D_POINT_2F { x: cx + w * 0.8, y: cy + h * 0.35 }, b, stroke, None);
+                canvas.rt.DrawLine(D2D_POINT_2F { x: cx + w * 0.8, y: cy + h * 0.35 }, D2D_POINT_2F { x: cx, y: cy + h }, b, stroke, None);
+                canvas.rt.DrawLine(D2D_POINT_2F { x: cx, y: cy + h }, D2D_POINT_2F { x: cx - w * 0.8, y: cy + h * 0.35 }, b, stroke, None);
+                canvas.rt.DrawLine(D2D_POINT_2F { x: cx - w * 0.8, y: cy + h * 0.35 }, D2D_POINT_2F { x: cx - w, y: cy - h * 0.55 }, b, stroke, None);
+                canvas.rt.DrawLine(D2D_POINT_2F { x: cx - w, y: cy - h * 0.55 }, D2D_POINT_2F { x: cx, y: cy - h }, b, stroke, None);
+            }
+            TRAY_BIT_ONEDRIVE => {
+                // Cloud pill
+                let r = D2D1_ROUNDED_RECT {
+                    rect: D2D_RECT_F {
+                        left: cx - s(5.6, dpi),
+                        top: cy - s(1.6, dpi),
+                        right: cx + s(5.6, dpi),
+                        bottom: cy + s(4.0, dpi),
+                    },
+                    radiusX: s(2.8, dpi),
+                    radiusY: s(2.8, dpi),
+                };
+                canvas.rt.DrawRoundedRectangle(&r, fg, stroke, None);
+                canvas.rt.DrawEllipse(
+                    &D2D1_ELLIPSE {
+                        point: D2D_POINT_2F { x: cx - s(1.0, dpi), y: cy - s(2.2, dpi) },
+                        radiusX: s(3.2, dpi),
+                        radiusY: s(2.6, dpi),
+                    },
+                    fg,
+                    stroke,
+                    None,
+                );
+            }
+            _ => {
+                // Bluetooth rune
+                let h = s(5.4, dpi);
+                let w = s(3.4, dpi);
+                canvas.rt.DrawLine(D2D_POINT_2F { x: cx, y: cy - h }, D2D_POINT_2F { x: cx, y: cy + h }, b, stroke, None);
+                canvas.rt.DrawLine(D2D_POINT_2F { x: cx, y: cy - h }, D2D_POINT_2F { x: cx + w, y: cy - h * 0.45 }, b, stroke, None);
+                canvas.rt.DrawLine(D2D_POINT_2F { x: cx + w, y: cy - h * 0.45 }, D2D_POINT_2F { x: cx - w, y: cy + h * 0.45 }, b, stroke, None);
+                canvas.rt.DrawLine(D2D_POINT_2F { x: cx - w, y: cy - h * 0.45 }, D2D_POINT_2F { x: cx + w, y: cy + h * 0.45 }, b, stroke, None);
+                canvas.rt.DrawLine(D2D_POINT_2F { x: cx + w, y: cy + h * 0.45 }, D2D_POINT_2F { x: cx, y: cy + h }, b, stroke, None);
+            }
         }
     }
 }
@@ -409,11 +573,11 @@ fn paint_menubar(hwnd: HWND, st: &mut MenuBarState) {
             let wf = w as f32;
             let hf = h as f32;
             let dpi = st.dpi_scale;
-            let pal = st.config.palette();
+            let is_dark = st.config.effective_is_dark();
 
-            // macOS Tahoe menu bar uses rich dark-translucent bar on Midnight / Clear contrast-safe tint
-            let dark_text = !pal.is_dark && st.config.preset == PRESET_TINTED;
-            let bg_alpha = ((st.config.opacity_percent as f32 / 100.0) * 0.62).clamp(0.24, 0.72);
+            let dark_text = !is_dark && st.config.preset == PRESET_TINTED;
+            let eff_opacity = st.config.effective_opacity_percent();
+            let bg_alpha = ((eff_opacity as f32 / 100.0) * 0.64).clamp(0.24, 0.86);
             let bg_brush = if dark_text {
                 canvas.solid_brush(0.86, 0.91, 0.85, bg_alpha)
             } else {
@@ -433,7 +597,6 @@ fn paint_menubar(hwnd: HWND, st: &mut MenuBarState) {
                 }
             }
 
-            // Specular bottom glass hairline
             let hairline_alpha = if dark_text { 0.35 } else { 0.18 };
             if let Ok(line_brush) = canvas.solid_brush(1.0, 1.0, 1.0, hairline_alpha) {
                 unsafe {
@@ -452,6 +615,7 @@ fn paint_menubar(hwnd: HWND, st: &mut MenuBarState) {
             } else {
                 (0.93, 0.95, 0.96)
             };
+            let (acc_r, acc_g, acc_b) = st.config.accent_rgb_f(!dark_text);
             let hover_alpha = if dark_text { 0.12 } else { 0.16 };
 
             if let (
@@ -466,7 +630,7 @@ fn paint_menubar(hwnd: HWND, st: &mut MenuBarState) {
                 canvas.solid_brush(fg_r, fg_g, fg_b, 0.96),
                 canvas.solid_brush(fg_r, fg_g, fg_b, 0.82),
                 canvas.solid_brush(fg_r, fg_g, fg_b, hover_alpha),
-                canvas.solid_brush(0.47, 0.86, 0.55, 0.95),
+                canvas.solid_brush(acc_r, acc_g, acc_b, 0.96),
                 canvas.text_format(
                     w!("Segoe UI Variable Text"),
                     s(12.5, dpi),
@@ -508,14 +672,12 @@ fn paint_menubar(hwnd: HWND, st: &mut MenuBarState) {
                 draw_hover(0, layout.logo);
                 let cx = (layout.logo.left + layout.logo.right) * 0.5;
                 let cy = (layout.logo.top + layout.logo.bottom) * 0.5;
-                let r_outer = s(6.5, dpi);
-                let r_inner = s(3.0, dpi);
                 unsafe {
                     canvas.rt.DrawEllipse(
                         &D2D1_ELLIPSE {
                             point: D2D_POINT_2F { x: cx, y: cy },
-                            radiusX: r_outer,
-                            radiusY: r_outer,
+                            radiusX: s(6.5, dpi),
+                            radiusY: s(6.5, dpi),
                         },
                         &fg_brush,
                         1.5 * dpi,
@@ -524,8 +686,8 @@ fn paint_menubar(hwnd: HWND, st: &mut MenuBarState) {
                     canvas.rt.FillEllipse(
                         &D2D1_ELLIPSE {
                             point: D2D_POINT_2F { x: cx, y: cy },
-                            radiusX: r_inner,
-                            radiusY: r_inner,
+                            radiusX: s(3.0, dpi),
+                            radiusY: s(3.0, dpi),
                         },
                         &accent_brush,
                     );
@@ -542,57 +704,30 @@ fn paint_menubar(hwnd: HWND, st: &mut MenuBarState) {
                     canvas.draw_text(lbl, &reg_fmt, layout.menus[i], &muted_brush);
                 }
 
-                // 10: Wi-Fi Icon (3 stacked rounded bars/dot)
-                draw_hover(10, layout.wifi);
-                let wcx = (layout.wifi.left + layout.wifi.right) * 0.5;
-                let wcy = (layout.wifi.top + layout.wifi.bottom) * 0.5 + s(3.5, dpi);
-                let wifi_col = if st.snapshot.wifi_connected {
-                    &fg_brush
-                } else {
-                    &muted_brush
-                };
-                unsafe {
-                    canvas.rt.FillEllipse(
-                        &D2D1_ELLIPSE {
-                            point: D2D_POINT_2F { x: wcx, y: wcy },
-                            radiusX: s(1.6, dpi),
-                            radiusY: s(1.6, dpi),
-                        },
-                        wifi_col,
-                    );
-                    for (idx, span) in [(1, 4.5f32), (2, 7.5f32)] {
-                        let y_arc = wcy - s(idx as f32 * 3.0, dpi);
-                        let half = s(span, dpi);
-                        canvas.rt.DrawLine(
-                            D2D_POINT_2F {
-                                x: wcx - half,
-                                y: y_arc + s(1.0, dpi),
-                            },
-                            D2D_POINT_2F {
-                                x: wcx,
-                                y: y_arc - s(1.2, dpi),
-                            },
-                            wifi_col,
-                            1.4 * dpi,
-                            None,
-                        );
-                        canvas.rt.DrawLine(
-                            D2D_POINT_2F {
-                                x: wcx,
-                                y: y_arc - s(1.2, dpi),
-                            },
-                            D2D_POINT_2F {
-                                x: wcx + half,
-                                y: y_arc + s(1.0, dpi),
-                            },
-                            wifi_col,
-                            1.4 * dpi,
-                            None,
-                        );
-                    }
+                // Overflow chevron button (id 19)
+                if let Some(ov) = layout.overflow_btn {
+                    draw_hover(19, ov);
+                    let chevron = if st.overflow_expanded { "›" } else { "‹" };
+                    canvas.draw_text(chevron, &bold_fmt, ov, &muted_brush);
                 }
 
-                // 11: Battery (if laptop/battery detected)
+                // Bridged System Tray Icons (20..25)
+                let mono = st.config.tray_monochrome != 0;
+                for slot in &layout.tray_slots {
+                    draw_hover(slot.id, slot.rect);
+                    draw_tray_glyph(
+                        canvas,
+                        slot.bit,
+                        slot.rect,
+                        dpi,
+                        &fg_brush,
+                        &accent_brush,
+                        mono,
+                        st.snapshot.wifi_connected,
+                    );
+                }
+
+                // 11: Battery
                 if let (Some(b_rect), Some(pct)) = (layout.battery, st.snapshot.battery_percent) {
                     draw_hover(11, b_rect);
                     let txt = if st.snapshot.battery_charging {
@@ -611,7 +746,7 @@ fn paint_menubar(hwnd: HWND, st: &mut MenuBarState) {
                             &txt,
                             &bfmt,
                             D2D_RECT_F {
-                                left: b_rect.left + s(6.0, dpi),
+                                left: b_rect.left + s(4.0, dpi),
                                 top: b_rect.top,
                                 right: b_rect.right,
                                 bottom: b_rect.bottom,
@@ -621,7 +756,7 @@ fn paint_menubar(hwnd: HWND, st: &mut MenuBarState) {
                     }
                 }
 
-                // 12: macOS Control Center double-toggle glyph
+                // 12: Control Center icon
                 draw_hover(12, layout.control_center);
                 let ccx = (layout.control_center.left + layout.control_center.right) * 0.5;
                 let ccy = (layout.control_center.top + layout.control_center.bottom) * 0.5;
@@ -658,7 +793,7 @@ fn paint_menubar(hwnd: HWND, st: &mut MenuBarState) {
                             radiusX: pill_h * 0.45,
                             radiusY: pill_h * 0.45,
                         },
-                        &fg_brush,
+                        &accent_brush,
                     );
                     canvas.rt.DrawRoundedRectangle(&bot_pill, &fg_brush, 1.2 * dpi, None);
                     canvas.rt.FillEllipse(
@@ -717,7 +852,16 @@ unsafe extern "system" fn menubar_wnd_proc(
         }
         WM_TIMER => {
             if wparam.0 == TIMER_REFRESH {
-                let next = query_system_snapshot(&st.snapshot.active_app);
+                let track_fg = (st.config.menubar_hook_mask & 0b1000) != 0;
+                let prev = if track_fg {
+                    st.snapshot.active_app.as_str()
+                } else {
+                    "Finder"
+                };
+                let mut next = query_system_snapshot(prev);
+                if !track_fg {
+                    next.active_app = "Finder".to_string();
+                }
                 let changed = next.active_app != st.snapshot.active_app
                     || next.clock_text != st.snapshot.clock_text
                     || next.wifi_connected != st.snapshot.wifi_connected
@@ -737,7 +881,9 @@ unsafe extern "system" fn menubar_wnd_proc(
             if !cfg_ptr.is_null() {
                 let new_cfg = *Box::from_raw(cfg_ptr);
                 st.config = new_cfg;
-                apply_overlay_acrylic(hwnd, &st.config, 0.78, false);
+                let mut bar_cfg = st.config;
+                bar_cfg.blur_sigma = st.config.menubar_blur;
+                apply_overlay_acrylic(hwnd, &bar_cfg, 0.78, false);
                 if let Some(cc) = &st.control_center {
                     cc.update(st.config, st.snapshot.clone());
                 }
@@ -767,29 +913,30 @@ unsafe extern "system" fn menubar_wnd_proc(
             let _ = GetClientRect(hwnd, &mut rc);
             let layout = compute_layout(st, (rc.right - rc.left) as f32, (rc.bottom - rc.top) as f32);
 
-            let idx = if hit(&layout.logo, x, y) {
-                0
+            let mut idx = -1;
+            if hit(&layout.logo, x, y) {
+                idx = 0;
             } else if hit(&layout.app_name, x, y) {
-                1
+                idx = 1;
             } else if hit(&layout.menus[0], x, y) {
-                2
+                idx = 2;
             } else if hit(&layout.menus[1], x, y) {
-                3
+                idx = 3;
             } else if hit(&layout.menus[2], x, y) {
-                4
+                idx = 4;
             } else if hit(&layout.menus[3], x, y) {
-                5
-            } else if hit(&layout.wifi, x, y) {
-                10
+                idx = 5;
+            } else if layout.overflow_btn.as_ref().is_some_and(|r| hit(r, x, y)) {
+                idx = 19;
+            } else if let Some(slot) = layout.tray_slots.iter().find(|s| hit(&s.rect, x, y)) {
+                idx = slot.id;
             } else if layout.battery.as_ref().is_some_and(|r| hit(r, x, y)) {
-                11
+                idx = 11;
             } else if hit(&layout.control_center, x, y) {
-                12
+                idx = 12;
             } else if hit(&layout.clock, x, y) {
-                13
-            } else {
-                -1
-            };
+                idx = 13;
+            }
 
             if idx != st.hover_item {
                 st.hover_item = idx;
@@ -812,11 +959,6 @@ unsafe extern "system" fn menubar_wnd_proc(
             let layout = compute_layout(st, (rc.right - rc.left) as f32, (rc.bottom - rc.top) as f32);
             let anchor_y = st.bar_h;
 
-            let _ = POINT {
-                x: x as i32,
-                y: y as i32,
-            };
-
             if hit(&layout.logo, x, y) || hit(&layout.app_name, x, y) {
                 show_tahoe_system_menu(hwnd, st, layout.logo.left as i32, anchor_y);
             } else if hit(&layout.menus[0], x, y) {
@@ -827,8 +969,19 @@ unsafe extern "system" fn menubar_wnd_proc(
                 show_dropdown_menu(hwnd, 2, layout.menus[2].left as i32, anchor_y);
             } else if hit(&layout.menus[3], x, y) {
                 show_dropdown_menu(hwnd, 3, layout.menus[3].left as i32, anchor_y);
-            } else if hit(&layout.wifi, x, y) {
-                open_shell_target("ms-settings:network-wifi");
+            } else if layout.overflow_btn.as_ref().is_some_and(|r| hit(r, x, y)) {
+                st.overflow_expanded = !st.overflow_expanded;
+                let _ = InvalidateRect(hwnd, None, false);
+            } else if let Some(slot) = layout.tray_slots.iter().find(|s| hit(&s.rect, x, y)) {
+                match slot.bit {
+                    TRAY_BIT_GLASSFORGE => dispatch_host_action(HOST_ACTION_OPEN_STUDIO, 0),
+                    TRAY_BIT_WIFI => open_shell_target("ms-settings:network-wifi"),
+                    TRAY_BIT_VOLUME => open_shell_target("ms-settings:sound"),
+                    TRAY_BIT_SECURITY => open_shell_target("windowsdefender:"),
+                    TRAY_BIT_ONEDRIVE => open_shell_target("ms-settings:sync"),
+                    TRAY_BIT_BLUETOOTH => open_shell_target("ms-settings:bluetooth"),
+                    _ => {}
+                }
             } else if layout.battery.as_ref().is_some_and(|r| hit(r, x, y)) {
                 open_shell_target("ms-settings:powersleep");
             } else if hit(&layout.control_center, x, y) {

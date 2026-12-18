@@ -69,11 +69,17 @@ jobs:
           body: |
             ## GlassForge ${{ github.ref_name }} — Windows 11 to macOS Tahoe Liquid Glass
 
+            ### Highlights
+            - Complete 5-screen Studio suite: Workbench (with Dock Customization, Theme & Appearance, and multi-window Magic Lamp preview), 3 dedicated live DLL Detail Inspectors (`dwm_glass.dll`, `tahoe_dock.dll`, `menubar_hook.dll`), and the System Tray & Quick Toggles Manager.
+            - Bottom / Left / Right floating Tahoe Dock with dynamic icon sizing (32–52 px), configurable hover wave magnification (1.10×–1.75×), and edge-triggered Auto-Hide.
+            - Bridged 6-icon System Tray strip in the live Tahoe Top Menu Bar + upgraded Quick Controls Control Center.
+            - Global hotkeys: `Ctrl+Alt+G` (focus Studio) and `Ctrl+Alt+Shift+R` (emergency restore Win11 taskbar).
+
             ### Included Binaries (Windows x64)
-            - `GlassForge.exe` — Tahoe Liquid Glass Studio workbench & IPC orchestrator
-            - `dwm_glass.dll` — Real-time DWM Acrylic/Mica backdrop & rounded corners compositor
+            - `GlassForge.exe` — Tahoe Liquid Glass 5-screen Studio & IPC orchestrator
+            - `dwm_glass.dll` — Real-time DWM Acrylic/Mica backdrop, export hook mask & specular rim compositor
             - `tahoe_dock.dll` — Complete Windows 11 taskbar hider & macOS Tahoe Floating Dock
-            - `menubar_hook.dll` — Full-bleed transparent Tahoe Menu Bar & Control Center
+            - `menubar_hook.dll` — Full-bleed transparent Tahoe Menu Bar, bridged system tray & Quick Controls
 
             ### Install
             1. Download `GlassForge-${{ github.ref_name }}-win64.zip` and extract all files into one folder.

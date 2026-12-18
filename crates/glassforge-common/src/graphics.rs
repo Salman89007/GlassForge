@@ -247,20 +247,28 @@ impl GlassCanvas {
         config: &GlassConfig,
         surface_alpha_boost: f32,
     ) {
-        let pal = config.palette();
+        let is_dark = config.effective_is_dark();
+        let (pr, pg, pb) = config.effective_rgb();
         let rr = D2D1_ROUNDED_RECT {
             rect,
             radiusX: radius,
             radiusY: radius,
         };
 
-        let base_alpha = ((config.opacity_percent as f32 / 100.0) * 0.42 * surface_alpha_boost)
-            .clamp(0.10, 0.72);
+        let eff_opacity = config.effective_opacity_percent();
+        let contrast_mul = if config.reduce_transparency != 0 {
+            1.45
+        } else {
+            1.0
+        };
+        let base_alpha = ((eff_opacity as f32 / 100.0) * 0.42 * surface_alpha_boost * contrast_mul)
+            .clamp(0.10, 0.90);
         let blur_sheen = ((config.blur_sigma as f32 / 48.0) * 0.16).clamp(0.03, 0.20);
+        let rim_scale = (config.specular_rim_pct as f32 / 55.0).clamp(0.15, 1.55);
 
-        let r = pal.r as f32 / 255.0;
-        let g = pal.g as f32 / 255.0;
-        let b = pal.b as f32 / 255.0;
+        let r = pr as f32 / 255.0;
+        let g = pg as f32 / 255.0;
+        let b = pb as f32 / 255.0;
 
         // 1. Base translucent tint plate
         if let Ok(fill) = self.solid_brush(r, g, b, base_alpha) {
@@ -270,13 +278,14 @@ impl GlassCanvas {
         }
 
         // 2. Curved Liquid Glass specular top refraction sheen + bottom bounce
-        let top_sheen = if pal.is_dark {
+        let top_sheen = (if is_dark {
             0.16 + blur_sheen * 0.5
         } else {
             0.40 + blur_sheen * 0.7
-        };
-        let mid_sheen = if pal.is_dark { 0.02 } else { 0.05 };
-        let bottom_bounce = if pal.is_dark { 0.08 } else { 0.16 };
+        } * rim_scale)
+            .clamp(0.02, 0.78);
+        let mid_sheen = if is_dark { 0.02 } else { 0.05 };
+        let bottom_bounce = (if is_dark { 0.08 } else { 0.16 } * rim_scale).clamp(0.01, 0.35);
 
         let stops = [
             D2D1_GRADIENT_STOP {
@@ -323,8 +332,8 @@ impl GlassCanvas {
         }
 
         // 3. Outer specular glass rim highlight (top brighter than bottom)
-        let rim_top_a = if pal.is_dark { 0.32 } else { 0.68 };
-        let rim_bot_a = if pal.is_dark { 0.12 } else { 0.28 };
+        let rim_top_a = (if is_dark { 0.32 } else { 0.68 } * rim_scale).clamp(0.05, 0.90);
+        let rim_bot_a = (if is_dark { 0.12 } else { 0.28 } * rim_scale).clamp(0.03, 0.45);
         let rim_stops = [
             D2D1_GRADIENT_STOP {
                 position: 0.0,

@@ -232,7 +232,7 @@ pub unsafe extern "C" fn glassforge_dwm_apply(cfg: *const GlassConfig) -> u32 {
     };
     guard.config = new_cfg;
 
-    if new_cfg.applied != 0 && new_cfg.enable_windows != 0 {
+    if new_cfg.applied != 0 && new_cfg.enable_windows != 0 && new_cfg.dwm_hook_mask != 0 {
         ACTIVE.store(true, Ordering::SeqCst);
         apply_to_all_open_windows(&mut guard);
         start_hook_thread(&mut guard);

@@ -4,7 +4,9 @@ use glassforge_common::dwm::apply_overlay_acrylic;
 use glassforge_common::graphics::GlassCanvas;
 use glassforge_common::{
     GlassConfig, HOST_ACTION_OPEN_STUDIO, HOST_ACTION_RESTORE_SHELL, HOST_ACTION_SET_BLUR,
-    HOST_ACTION_SET_PRESET, PRESET_CLEAR, PRESET_MIDNIGHT, PRESET_TINTED,
+    HOST_ACTION_SET_PRESET, HOST_ACTION_TOGGLE_DOCK, HOST_ACTION_TOGGLE_FOCUS,
+    HOST_ACTION_TOGGLE_MENUBAR, HOST_ACTION_TOGGLE_WINDOWS, PRESET_CLEAR, PRESET_MIDNIGHT,
+    PRESET_TINTED,
 };
 use windows::core::{w, PCWSTR};
 use windows::Win32::Foundation::{HINSTANCE, HWND, LPARAM, LRESULT, RECT, WPARAM};
@@ -16,7 +18,6 @@ use windows::Win32::Graphics::DirectWrite::{
 };
 use windows::Win32::Graphics::Gdi::{BeginPaint, EndPaint, InvalidateRect, PAINTSTRUCT};
 use windows::Win32::System::LibraryLoader::GetModuleHandleW;
-use windows::Win32::UI::Shell::ShellExecuteW;
 use windows::Win32::UI::WindowsAndMessaging::{
     CreateWindowExW, DefWindowProcW, DestroyWindow, GetClientRect, GetWindowLongPtrW,
     IsWindowVisible, LoadCursorW, RegisterClassW, SetForegroundWindow, SetWindowLongPtrW,
@@ -64,8 +65,8 @@ impl ControlCenterWindow {
                 let _ = RegisterClassW(&wc);
             });
 
-            let w = s(316.0, dpi_scale) as i32;
-            let h = s(274.0, dpi_scale) as i32;
+            let w = s(332.0, dpi_scale) as i32;
+            let h = s(336.0, dpi_scale) as i32;
 
             let hwnd = CreateWindowExW(
                 WS_EX_TOPMOST | WS_EX_TOOLWINDOW,
@@ -105,8 +106,8 @@ impl ControlCenterWindow {
                 let _ = ShowWindow(self.hwnd, SW_HIDE);
             } else {
                 let st = &*self.state_ptr;
-                let w = s(316.0, st.dpi_scale) as i32;
-                let h = s(274.0, st.dpi_scale) as i32;
+                let w = s(332.0, st.dpi_scale) as i32;
+                let h = s(336.0, st.dpi_scale) as i32;
                 let x = (right_edge_x - w - s(10.0, st.dpi_scale) as i32).max(8);
                 let y = top_y + s(8.0, st.dpi_scale) as i32;
                 let _ = SetWindowPos(self.hwnd, HWND_TOPMOST, x, y, w, h, SWP_NOACTIVATE);
@@ -155,12 +156,14 @@ impl Drop for ControlCenterWindow {
 }
 
 struct CcZones {
-    wifi: D2D_RECT_F,
-    bluetooth: D2D_RECT_F,
+    tile_glass: D2D_RECT_F,
+    tile_dock: D2D_RECT_F,
+    tile_menubar: D2D_RECT_F,
+    tile_focus: D2D_RECT_F,
+    blur_bar: D2D_RECT_F,
     preset_clear: D2D_RECT_F,
     preset_tinted: D2D_RECT_F,
     preset_midnight: D2D_RECT_F,
-    refraction_bar: D2D_RECT_F,
     btn_studio: D2D_RECT_F,
     btn_restore: D2D_RECT_F,
 }
@@ -170,33 +173,52 @@ fn compute_zones(w: f32, dpi: f32) -> CcZones {
     let gap = s(8.0, dpi);
     let inner_w = w - pad * 2.0;
 
-    let tile_y = s(44.0, dpi);
-    let tile_h = s(44.0, dpi);
+    let tile_y1 = s(42.0, dpi);
+    let tile_h = s(48.0, dpi);
     let tile_w = (inner_w - gap) / 2.0;
+    let tile_y2 = tile_y1 + tile_h + gap;
 
-    let preset_y = tile_y + tile_h + s(10.0, dpi);
-    let preset_h = s(34.0, dpi);
+    let blur_card_y = tile_y2 + tile_h + s(10.0, dpi);
+    let bar_y = blur_card_y + s(30.0, dpi);
+    let bar_h = s(11.0, dpi);
+
+    let preset_y = blur_card_y + s(58.0, dpi);
+    let preset_h = s(32.0, dpi);
     let preset_w = (inner_w - gap * 2.0) / 3.0;
 
-    let refr_card_y = preset_y + preset_h + s(10.0, dpi);
-    let bar_y = refr_card_y + s(32.0, dpi);
-    let bar_h = s(12.0, dpi);
-
-    let btn_y = refr_card_y + s(64.0, dpi);
+    let btn_y = preset_y + preset_h + s(12.0, dpi);
     let btn_h = s(36.0, dpi);
 
     CcZones {
-        wifi: D2D_RECT_F {
+        tile_glass: D2D_RECT_F {
             left: pad,
-            top: tile_y,
+            top: tile_y1,
             right: pad + tile_w,
-            bottom: tile_y + tile_h,
+            bottom: tile_y1 + tile_h,
         },
-        bluetooth: D2D_RECT_F {
+        tile_dock: D2D_RECT_F {
             left: pad + tile_w + gap,
-            top: tile_y,
+            top: tile_y1,
             right: pad + inner_w,
-            bottom: tile_y + tile_h,
+            bottom: tile_y1 + tile_h,
+        },
+        tile_menubar: D2D_RECT_F {
+            left: pad,
+            top: tile_y2,
+            right: pad + tile_w,
+            bottom: tile_y2 + tile_h,
+        },
+        tile_focus: D2D_RECT_F {
+            left: pad + tile_w + gap,
+            top: tile_y2,
+            right: pad + inner_w,
+            bottom: tile_y2 + tile_h,
+        },
+        blur_bar: D2D_RECT_F {
+            left: pad + s(10.0, dpi),
+            top: bar_y,
+            right: pad + inner_w - s(10.0, dpi),
+            bottom: bar_y + bar_h,
         },
         preset_clear: D2D_RECT_F {
             left: pad,
@@ -215,12 +237,6 @@ fn compute_zones(w: f32, dpi: f32) -> CcZones {
             top: preset_y,
             right: pad + inner_w,
             bottom: preset_y + preset_h,
-        },
-        refraction_bar: D2D_RECT_F {
-            left: pad + s(10.0, dpi),
-            top: bar_y,
-            right: pad + inner_w - s(10.0, dpi),
-            bottom: bar_y + bar_h,
         },
         btn_studio: D2D_RECT_F {
             left: pad,
@@ -241,21 +257,6 @@ fn hit_rect(r: &D2D_RECT_F, x: f32, y: f32) -> bool {
     x >= r.left && x <= r.right && y >= r.top && y <= r.bottom
 }
 
-fn open_uri(uri: &str) {
-    let mut wide: Vec<u16> = uri.encode_utf16().collect();
-    wide.push(0);
-    unsafe {
-        let _ = ShellExecuteW(
-            None,
-            w!("open"),
-            PCWSTR(wide.as_ptr()),
-            None,
-            None,
-            SW_SHOW,
-        );
-    }
-}
-
 fn paint_control_center(hwnd: HWND, st: &mut ControlCenterState) {
     let mut ps = PAINTSTRUCT::default();
     let hdc = unsafe { BeginPaint(hwnd, &mut ps) };
@@ -271,7 +272,7 @@ fn paint_control_center(hwnd: HWND, st: &mut ControlCenterState) {
             let wf = w as f32;
             let hf = h as f32;
             let dpi = st.dpi_scale;
-            let pal = st.config.palette();
+            let is_dark = st.config.effective_is_dark();
             let radius = s((st.config.corner_radius as f32).clamp(10.0, 20.0), dpi);
 
             canvas.draw_liquid_glass_panel(
@@ -283,79 +284,62 @@ fn paint_control_center(hwnd: HWND, st: &mut ControlCenterState) {
                 },
                 radius,
                 &st.config,
-                1.25,
+                1.30,
             );
 
-            let (text_r, text_g, text_b) = if pal.is_dark {
+            let (text_r, text_g, text_b) = if is_dark {
                 (0.92, 0.94, 0.95)
             } else {
                 (0.10, 0.11, 0.12)
             };
-            let (muted_r, muted_g, muted_b) = if pal.is_dark {
+            let (muted_r, muted_g, muted_b) = if is_dark {
                 (0.72, 0.78, 0.74)
             } else {
                 (0.25, 0.29, 0.25)
             };
-            let (accent_r, accent_g, accent_b) = if pal.is_dark {
-                (0.47, 0.86, 0.55)
-            } else {
-                (0.0, 0.40, 0.17)
-            };
-
-            let Ok(text_brush) = canvas.solid_brush(text_r, text_g, text_b, 0.96) else {
-                canvas.end_draw_to_hdc(hdc);
-                unsafe {
-                    let _ = EndPaint(hwnd, &ps);
-                }
-                return;
-            };
-            let Ok(muted_brush) = canvas.solid_brush(muted_r, muted_g, muted_b, 0.88) else {
-                canvas.end_draw_to_hdc(hdc);
-                unsafe {
-                    let _ = EndPaint(hwnd, &ps);
-                }
-                return;
-            };
-            let Ok(accent_brush) = canvas.solid_brush(accent_r, accent_g, accent_b, 1.0) else {
-                canvas.end_draw_to_hdc(hdc);
-                unsafe {
-                    let _ = EndPaint(hwnd, &ps);
-                }
-                return;
-            };
-            let Ok(white_brush) = canvas.solid_brush(1.0, 1.0, 1.0, 0.98) else {
-                canvas.end_draw_to_hdc(hdc);
-                unsafe {
-                    let _ = EndPaint(hwnd, &ps);
-                }
-                return;
-            };
-
-            let card_bg = if pal.is_dark {
-                canvas.solid_brush(1.0, 1.0, 1.0, 0.11)
-            } else {
-                canvas.solid_brush(1.0, 1.0, 1.0, 0.56)
-            };
-            let card_hover = if pal.is_dark {
-                canvas.solid_brush(1.0, 1.0, 1.0, 0.19)
-            } else {
-                canvas.solid_brush(1.0, 1.0, 1.0, 0.78)
-            };
-            let border_brush = if pal.is_dark {
-                canvas.solid_brush(1.0, 1.0, 1.0, 0.16)
-            } else {
-                canvas.solid_brush(1.0, 1.0, 1.0, 0.65)
-            };
+            let (acc_r, acc_g, acc_b) = st.config.accent_rgb_f(false);
+            let (acc_hi_r, acc_hi_g, acc_hi_b) = st.config.accent_rgb_f(is_dark);
 
             if let (
-                Ok(title_fmt),
-                Ok(label_fmt),
-                Ok(center_fmt),
-                Ok(right_fmt),
+                Ok(text_brush),
+                Ok(muted_brush),
+                Ok(accent_solid),
+                Ok(accent_text),
+                Ok(white_brush),
+                Ok(white_muted),
                 Ok(card_bg),
                 Ok(card_hover),
                 Ok(border_brush),
+                Ok(title_fmt),
+                Ok(label_fmt),
+                Ok(sub_fmt),
+                Ok(center_fmt),
+                Ok(right_fmt),
             ) = (
+                canvas.solid_brush(text_r, text_g, text_b, 0.96),
+                canvas.solid_brush(muted_r, muted_g, muted_b, 0.88),
+                canvas.solid_brush(acc_r, acc_g, acc_b, 0.94),
+                canvas.solid_brush(acc_hi_r, acc_hi_g, acc_hi_b, 1.0),
+                canvas.solid_brush(1.0, 1.0, 1.0, 0.98),
+                canvas.solid_brush(1.0, 1.0, 1.0, 0.82),
+                canvas.solid_brush(
+                    1.0,
+                    1.0,
+                    1.0,
+                    if is_dark { 0.11 } else { 0.62 },
+                ),
+                canvas.solid_brush(
+                    1.0,
+                    1.0,
+                    1.0,
+                    if is_dark { 0.20 } else { 0.82 },
+                ),
+                canvas.solid_brush(
+                    1.0,
+                    1.0,
+                    1.0,
+                    if is_dark { 0.16 } else { 0.65 },
+                ),
                 canvas.text_format(
                     w!("Segoe UI Variable Display"),
                     s(13.0, dpi),
@@ -366,6 +350,13 @@ fn paint_control_center(hwnd: HWND, st: &mut ControlCenterState) {
                 canvas.text_format(
                     w!("Segoe UI Variable Text"),
                     s(12.0, dpi),
+                    DWRITE_FONT_WEIGHT_SEMI_BOLD,
+                    DWRITE_TEXT_ALIGNMENT_LEADING,
+                    DWRITE_PARAGRAPH_ALIGNMENT_CENTER,
+                ),
+                canvas.text_format(
+                    w!("Segoe UI Variable Text"),
+                    s(10.5, dpi),
                     DWRITE_FONT_WEIGHT_MEDIUM,
                     DWRITE_TEXT_ALIGNMENT_LEADING,
                     DWRITE_PARAGRAPH_ALIGNMENT_CENTER,
@@ -384,20 +375,16 @@ fn paint_control_center(hwnd: HWND, st: &mut ControlCenterState) {
                     DWRITE_TEXT_ALIGNMENT_TRAILING,
                     DWRITE_PARAGRAPH_ALIGNMENT_CENTER,
                 ),
-                card_bg,
-                card_hover,
-                border_brush,
             ) {
                 let pad = s(14.0, dpi);
-                // Header
                 canvas.draw_text(
-                    "Control Center",
+                    "GlassForge Quick Controls",
                     &title_fmt,
                     D2D_RECT_F {
                         left: pad,
                         top: s(10.0, dpi),
-                        right: wf - s(86.0, dpi),
-                        bottom: s(34.0, dpi),
+                        right: wf - s(82.0, dpi),
+                        bottom: s(32.0, dpi),
                     },
                     &text_brush,
                 );
@@ -405,11 +392,11 @@ fn paint_control_center(hwnd: HWND, st: &mut ControlCenterState) {
                 // DWM OK badge
                 let badge_rc = D2D_RECT_F {
                     left: wf - pad - s(64.0, dpi),
-                    top: s(13.0, dpi),
+                    top: s(12.0, dpi),
                     right: wf - pad,
-                    bottom: s(31.0, dpi),
+                    bottom: s(30.0, dpi),
                 };
-                if let Ok(badge_bg) = canvas.solid_brush(accent_r, accent_g, accent_b, 0.18) {
+                if let Ok(badge_bg) = canvas.solid_brush(acc_hi_r, acc_hi_g, acc_hi_b, 0.20) {
                     unsafe {
                         canvas.rt.FillRoundedRectangle(
                             &D2D1_ROUNDED_RECT {
@@ -421,11 +408,10 @@ fn paint_control_center(hwnd: HWND, st: &mut ControlCenterState) {
                         );
                     }
                 }
-                canvas.draw_text("DWM OK", &center_fmt, badge_rc, &accent_brush);
+                canvas.draw_text("DWM OK", &center_fmt, badge_rc, &accent_text);
 
                 let zones = compute_zones(wf, dpi);
 
-                // Helper to paint tile
                 let draw_tile = |r: D2D_RECT_F, active: bool, hovered: bool| {
                     let rr = D2D1_ROUNDED_RECT {
                         rect: r,
@@ -434,7 +420,7 @@ fn paint_control_center(hwnd: HWND, st: &mut ControlCenterState) {
                     };
                     unsafe {
                         if active {
-                            canvas.rt.FillRoundedRectangle(&rr, &accent_brush);
+                            canvas.rt.FillRoundedRectangle(&rr, &accent_solid);
                         } else if hovered {
                             canvas.rt.FillRoundedRectangle(&rr, &card_hover);
                         } else {
@@ -444,72 +430,99 @@ fn paint_control_center(hwnd: HWND, st: &mut ControlCenterState) {
                     }
                 };
 
-                // Wi-Fi & Bluetooth tiles
-                draw_tile(zones.wifi, false, st.hover_zone == 0);
-                let wifi_label = if st.snapshot.wifi_connected {
-                    "Wi-Fi · Online"
-                } else {
-                    "Wi-Fi · Offline"
-                };
-                canvas.draw_text(
-                    wifi_label,
-                    &label_fmt,
-                    D2D_RECT_F {
-                        left: zones.wifi.left + s(10.0, dpi),
-                        top: zones.wifi.top,
-                        right: zones.wifi.right - s(8.0, dpi),
-                        bottom: zones.wifi.bottom,
-                    },
-                    &text_brush,
-                );
-
-                draw_tile(zones.bluetooth, false, st.hover_zone == 1);
-                canvas.draw_text(
-                    "Bluetooth",
-                    &label_fmt,
-                    D2D_RECT_F {
-                        left: zones.bluetooth.left + s(10.0, dpi),
-                        top: zones.bluetooth.top,
-                        right: zones.bluetooth.right - s(8.0, dpi),
-                        bottom: zones.bluetooth.bottom,
-                    },
-                    &text_brush,
-                );
-
-                // Preset Strip
-                let presets = [
-                    (zones.preset_clear, "Clear", PRESET_CLEAR, 2),
-                    (zones.preset_tinted, "Mist", PRESET_TINTED, 3),
-                    (zones.preset_midnight, "Midnight", PRESET_MIDNIGHT, 4),
+                // 2x2 Quick Toggle Tiles matching System Tray & Quick Toggles design
+                let tiles = [
+                    (
+                        zones.tile_glass,
+                        "Liquid Glass",
+                        if st.config.enable_windows != 0 {
+                            "Active"
+                        } else {
+                            "Off"
+                        },
+                        st.config.enable_windows != 0,
+                        0,
+                    ),
+                    (
+                        zones.tile_dock,
+                        "Tahoe Dock",
+                        if st.config.enable_dock != 0 {
+                            "Classic"
+                        } else {
+                            "Off"
+                        },
+                        st.config.enable_dock != 0,
+                        1,
+                    ),
+                    (
+                        zones.tile_menubar,
+                        "Menu Bar",
+                        if st.config.enable_menubar != 0 {
+                            "Bridged"
+                        } else {
+                            "Off"
+                        },
+                        st.config.enable_menubar != 0,
+                        2,
+                    ),
+                    (
+                        zones.tile_focus,
+                        "Focus Mode",
+                        if st.config.focus_mode != 0 {
+                            "On"
+                        } else {
+                            "Off"
+                        },
+                        st.config.focus_mode != 0,
+                        3,
+                    ),
                 ];
-                for (r, name, id, z_idx) in presets {
-                    let is_act = st.config.preset == id;
-                    draw_tile(r, is_act, st.hover_zone == z_idx);
+
+                for (rect, title, sub, active, zid) in tiles {
+                    draw_tile(rect, active, st.hover_zone == zid);
+                    let fg = if active { &white_brush } else { &text_brush };
+                    let sg = if active { &white_muted } else { &muted_brush };
                     canvas.draw_text(
-                        name,
-                        &center_fmt,
-                        r,
-                        if is_act { &white_brush } else { &text_brush },
+                        title,
+                        &label_fmt,
+                        D2D_RECT_F {
+                            left: rect.left + s(10.0, dpi),
+                            top: rect.top + s(6.0, dpi),
+                            right: rect.right - s(8.0, dpi),
+                            bottom: rect.top + s(25.0, dpi),
+                        },
+                        fg,
+                    );
+                    canvas.draw_text(
+                        sub,
+                        &sub_fmt,
+                        D2D_RECT_F {
+                            left: rect.left + s(10.0, dpi),
+                            top: rect.top + s(24.0, dpi),
+                            right: rect.right - s(8.0, dpi),
+                            bottom: rect.bottom - s(4.0, dpi),
+                        },
+                        sg,
                     );
                 }
 
-                // Display Refraction Card
-                let refr_card = D2D_RECT_F {
+                // Backdrop Blur Slider Card
+                let blur_card = D2D_RECT_F {
                     left: pad,
-                    top: zones.refraction_bar.top - s(32.0, dpi),
+                    top: zones.blur_bar.top - s(30.0, dpi),
                     right: wf - pad,
-                    bottom: zones.refraction_bar.bottom + s(12.0, dpi),
+                    bottom: zones.blur_bar.bottom + s(12.0, dpi),
                 };
-                draw_tile(refr_card, false, false);
+                draw_tile(blur_card, false, false);
 
                 canvas.draw_text(
-                    "Display Refraction",
+                    "Backdrop Blur",
                     &label_fmt,
                     D2D_RECT_F {
-                        left: refr_card.left + s(10.0, dpi),
-                        top: refr_card.top + s(6.0, dpi),
-                        right: refr_card.right - s(60.0, dpi),
-                        bottom: refr_card.top + s(26.0, dpi),
+                        left: blur_card.left + s(10.0, dpi),
+                        top: blur_card.top + s(5.0, dpi),
+                        right: blur_card.right - s(64.0, dpi),
+                        bottom: blur_card.top + s(24.0, dpi),
                     },
                     &text_brush,
                 );
@@ -518,17 +531,16 @@ fn paint_control_center(hwnd: HWND, st: &mut ControlCenterState) {
                     &blur_str,
                     &right_fmt,
                     D2D_RECT_F {
-                        left: refr_card.right - s(66.0, dpi),
-                        top: refr_card.top + s(6.0, dpi),
-                        right: refr_card.right - s(10.0, dpi),
-                        bottom: refr_card.top + s(26.0, dpi),
+                        left: blur_card.right - s(68.0, dpi),
+                        top: blur_card.top + s(5.0, dpi),
+                        right: blur_card.right - s(10.0, dpi),
+                        bottom: blur_card.top + s(24.0, dpi),
                     },
-                    &muted_brush,
+                    &accent_text,
                 );
 
-                // Progress bar track + fill
-                let bar = zones.refraction_bar;
-                let bar_r = (bar.bottom - bar.top) / 2.0;
+                let bar = zones.blur_bar;
+                let bar_r = (bar.bottom - bar.top) * 0.5;
                 if let Ok(track_brush) = canvas.solid_brush(0.45, 0.50, 0.46, 0.30) {
                     unsafe {
                         canvas.rt.FillRoundedRectangle(
@@ -541,30 +553,52 @@ fn paint_control_center(hwnd: HWND, st: &mut ControlCenterState) {
                         );
                     }
                 }
-                let frac = ((st.config.blur_sigma.saturating_sub(4)) as f32 / 44.0).clamp(0.05, 1.0);
-                let fill_rect = D2D_RECT_F {
-                    left: bar.left,
-                    top: bar.top,
-                    right: bar.left + (bar.right - bar.left) * frac,
-                    bottom: bar.bottom,
-                };
+                let frac =
+                    ((st.config.blur_sigma.saturating_sub(4)) as f32 / 44.0).clamp(0.05, 1.0);
                 unsafe {
                     canvas.rt.FillRoundedRectangle(
                         &D2D1_ROUNDED_RECT {
-                            rect: fill_rect,
+                            rect: D2D_RECT_F {
+                                left: bar.left,
+                                top: bar.top,
+                                right: bar.left + (bar.right - bar.left) * frac,
+                                bottom: bar.bottom,
+                            },
                             radiusX: bar_r,
                             radiusY: bar_r,
                         },
-                        &accent_brush,
+                        &accent_solid,
                     );
                 }
 
-                // Bottom quick buttons
-                draw_tile(zones.btn_studio, true, st.hover_zone == 6);
-                canvas.draw_text("Open Studio", &center_fmt, zones.btn_studio, &white_brush);
+                // Preset Strip
+                let presets = [
+                    (zones.preset_clear, "Clear", PRESET_CLEAR, 5),
+                    (zones.preset_tinted, "Tinted", PRESET_TINTED, 6),
+                    (zones.preset_midnight, "Midnight", PRESET_MIDNIGHT, 7),
+                ];
+                for (r, name, id, zid) in presets {
+                    let is_act = st.config.preset == id;
+                    draw_tile(r, is_act, st.hover_zone == zid);
+                    canvas.draw_text(
+                        name,
+                        &center_fmt,
+                        r,
+                        if is_act { &white_brush } else { &text_brush },
+                    );
+                }
 
-                draw_tile(zones.btn_restore, false, st.hover_zone == 7);
-                canvas.draw_text("Restore Win11", &center_fmt, zones.btn_restore, &text_brush);
+                // Footer action buttons
+                draw_tile(zones.btn_studio, true, st.hover_zone == 8);
+                canvas.draw_text("Open Workbench", &center_fmt, zones.btn_studio, &white_brush);
+
+                draw_tile(zones.btn_restore, false, st.hover_zone == 9);
+                canvas.draw_text(
+                    "Restore Win11",
+                    &center_fmt,
+                    zones.btn_restore,
+                    &text_brush,
+                );
             }
 
             canvas.end_draw_to_hdc(hdc);
@@ -605,28 +639,32 @@ unsafe extern "system" fn cc_wnd_proc(
             let y = ((lparam.0 >> 16) & 0xFFFF) as i16 as f32;
             let mut rc = RECT::default();
             let _ = GetClientRect(hwnd, &mut rc);
-            let zones = compute_zones((rc.right - rc.left) as f32, st.dpi_scale);
-            let z = if hit_rect(&zones.wifi, x, y) {
+            let z = compute_zones((rc.right - rc.left) as f32, st.dpi_scale);
+            let hz = if hit_rect(&z.tile_glass, x, y) {
                 0
-            } else if hit_rect(&zones.bluetooth, x, y) {
+            } else if hit_rect(&z.tile_dock, x, y) {
                 1
-            } else if hit_rect(&zones.preset_clear, x, y) {
+            } else if hit_rect(&z.tile_menubar, x, y) {
                 2
-            } else if hit_rect(&zones.preset_tinted, x, y) {
+            } else if hit_rect(&z.tile_focus, x, y) {
                 3
-            } else if hit_rect(&zones.preset_midnight, x, y) {
+            } else if hit_rect(&z.blur_bar, x, y) {
                 4
-            } else if hit_rect(&zones.refraction_bar, x, y) {
+            } else if hit_rect(&z.preset_clear, x, y) {
                 5
-            } else if hit_rect(&zones.btn_studio, x, y) {
+            } else if hit_rect(&z.preset_tinted, x, y) {
                 6
-            } else if hit_rect(&zones.btn_restore, x, y) {
+            } else if hit_rect(&z.preset_midnight, x, y) {
                 7
+            } else if hit_rect(&z.btn_studio, x, y) {
+                8
+            } else if hit_rect(&z.btn_restore, x, y) {
+                9
             } else {
                 -1
             };
-            if z != st.hover_zone {
-                st.hover_zone = z;
+            if hz != st.hover_zone {
+                st.hover_zone = hz;
                 let _ = InvalidateRect(hwnd, None, false);
             }
             LRESULT(0)
@@ -636,30 +674,33 @@ unsafe extern "system" fn cc_wnd_proc(
             let y = ((lparam.0 >> 16) & 0xFFFF) as i16 as f32;
             let mut rc = RECT::default();
             let _ = GetClientRect(hwnd, &mut rc);
-            let zones = compute_zones((rc.right - rc.left) as f32, st.dpi_scale);
+            let z = compute_zones((rc.right - rc.left) as f32, st.dpi_scale);
 
-            if hit_rect(&zones.wifi, x, y) {
-                open_uri("ms-settings:network-wifi");
+            if hit_rect(&z.tile_glass, x, y) {
+                dispatch_host_action(HOST_ACTION_TOGGLE_WINDOWS, 0);
+            } else if hit_rect(&z.tile_dock, x, y) {
+                dispatch_host_action(HOST_ACTION_TOGGLE_DOCK, 0);
+            } else if hit_rect(&z.tile_menubar, x, y) {
                 let _ = ShowWindow(hwnd, SW_HIDE);
-            } else if hit_rect(&zones.bluetooth, x, y) {
-                open_uri("ms-settings:bluetooth");
-                let _ = ShowWindow(hwnd, SW_HIDE);
-            } else if hit_rect(&zones.preset_clear, x, y) {
-                dispatch_host_action(HOST_ACTION_SET_PRESET, PRESET_CLEAR);
-            } else if hit_rect(&zones.preset_tinted, x, y) {
-                dispatch_host_action(HOST_ACTION_SET_PRESET, PRESET_TINTED);
-            } else if hit_rect(&zones.preset_midnight, x, y) {
-                dispatch_host_action(HOST_ACTION_SET_PRESET, PRESET_MIDNIGHT);
-            } else if hit_rect(&zones.refraction_bar, x, y) {
-                let frac = ((x - zones.refraction_bar.left)
-                    / (zones.refraction_bar.right - zones.refraction_bar.left).max(1.0))
+                dispatch_host_action(HOST_ACTION_TOGGLE_MENUBAR, 0);
+            } else if hit_rect(&z.tile_focus, x, y) {
+                dispatch_host_action(HOST_ACTION_TOGGLE_FOCUS, 0);
+            } else if hit_rect(&z.blur_bar, x, y) {
+                let frac = ((x - z.blur_bar.left)
+                    / (z.blur_bar.right - z.blur_bar.left).max(1.0))
                     .clamp(0.0, 1.0);
                 let blur = (4.0 + frac * 44.0).round() as u32;
                 dispatch_host_action(HOST_ACTION_SET_BLUR, blur.clamp(4, 48));
-            } else if hit_rect(&zones.btn_studio, x, y) {
+            } else if hit_rect(&z.preset_clear, x, y) {
+                dispatch_host_action(HOST_ACTION_SET_PRESET, PRESET_CLEAR);
+            } else if hit_rect(&z.preset_tinted, x, y) {
+                dispatch_host_action(HOST_ACTION_SET_PRESET, PRESET_TINTED);
+            } else if hit_rect(&z.preset_midnight, x, y) {
+                dispatch_host_action(HOST_ACTION_SET_PRESET, PRESET_MIDNIGHT);
+            } else if hit_rect(&z.btn_studio, x, y) {
                 let _ = ShowWindow(hwnd, SW_HIDE);
                 dispatch_host_action(HOST_ACTION_OPEN_STUDIO, 0);
-            } else if hit_rect(&zones.btn_restore, x, y) {
+            } else if hit_rect(&z.btn_restore, x, y) {
                 let _ = ShowWindow(hwnd, SW_HIDE);
                 dispatch_host_action(HOST_ACTION_RESTORE_SHELL, 0);
             }

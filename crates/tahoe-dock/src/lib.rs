@@ -125,11 +125,9 @@ pub unsafe extern "C" fn glassforge_dock_apply(cfg: *const GlassConfig) -> u32 {
     };
     guard.config = new_cfg;
 
-    if new_cfg.applied != 0 && new_cfg.enable_dock != 0 {
+    if new_cfg.applied != 0 && new_cfg.enable_dock != 0 && new_cfg.dock_hook_mask != 0 {
         // Completely hide Windows 11 taskbar on all monitors and launch macOS Tahoe Floating Dock
-        guard
-            .hider
-            .hide_completely(new_cfg.enable_menubar != 0, true);
+        guard.hider.hide_completely(&new_cfg);
         ensure_dock_started(&mut guard);
         ACTIVE.store(guard.hwnd != 0, Ordering::SeqCst);
     } else {

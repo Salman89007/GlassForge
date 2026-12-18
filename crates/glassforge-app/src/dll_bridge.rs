@@ -1,13 +1,17 @@
+use std::collections::VecDeque;
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::time::Instant;
 
+use glassforge_common::taskbar::{find_process_pid, get_current_process_memory_mb};
 use glassforge_common::{
     GlassConfig, HookStatus, HostActionCallback, GLASSFORGE_API_VERSION,
 };
 use libloading::Library;
 use serde::Serialize;
 use sha2::{Digest, Sha256};
+use windows::Win32::System::SystemInformation::GetLocalTime;
+use windows::Win32::System::Threading::GetCurrentProcessId;
 
 type InitFn = unsafe extern "C" fn() -> u32;
 type SetCallbackFn = unsafe extern "C" fn(HostActionCallback) -> u32;
@@ -17,6 +21,7 @@ type StatusFn = unsafe extern "C" fn(*mut HookStatus) -> u32;
 
 #[derive(Debug, Clone, Serialize)]
 pub struct DllInfo {
+    pub id: String,
     pub name: String,
     pub loaded: bool,
     pub verified: bool,
@@ -24,19 +29,27 @@ pub struct DllInfo {
     pub latency_ms: f64,
     pub active: bool,
     pub hooked_count: u32,
+    pub binary_path: String,
 }
 
 #[derive(Debug, Clone, Serialize)]
 pub struct PipelineTelemetry {
     pub verified_count: u32,
     pub total_count: u32,
+    pub active_count: u32,
     pub total_latency_ms: f64,
     pub sha_ok: bool,
     pub applied: bool,
+    pub daemon_pid: u32,
+    pub daemon_mem_mb: f64,
+    pub dwm_pid: u32,
+    pub explorer_pid: u32,
     pub dlls: Vec<DllInfo>,
+    pub ipc_logs: Vec<String>,
 }
 
 struct LoadedModule {
+    id: &'static str,
     name: &'static str,
     prefix: &'static str,
     has_callback: bool,
@@ -48,8 +61,9 @@ struct LoadedModule {
 }
 
 impl LoadedModule {
-    fn new(name: &'static str, prefix: &'static str, has_callback: bool) -> Self {
+    fn new(id: &'static str, name: &'static str, prefix: &'static str, has_callback: bool) -> Self {
         Self {
+            id,
             name,
             prefix,
             has_callback,
@@ -183,7 +197,13 @@ impl LoadedModule {
         } else {
             self.latency_ms
         };
+        let path_str = self
+            .path
+            .as_ref()
+            .map(|p| p.to_string_lossy().to_string())
+            .unwrap_or_else(|| self.name.to_string());
         DllInfo {
+            id: self.id.to_string(),
             name: self.name.to_string(),
             loaded: self.lib.is_some(),
             verified: self.verified,
@@ -191,8 +211,14 @@ impl LoadedModule {
             latency_ms: (reported_ms * 10.0).round() / 10.0,
             active: st.active != 0,
             hooked_count: st.hooked_count,
+            binary_path: path_str,
         }
     }
+}
+
+fn timestamp_now() -> String {
+    let st = unsafe { GetLocalTime() };
+    format!("{:02}:{:02}:{:02}", st.wHour, st.wMinute, st.wSecond)
 }
 
 /// Manages the sequential Rust x64 hook DLL pipeline (`dwm_glass.dll`, `tahoe_dock.dll`, `menubar_hook.dll`).
@@ -202,25 +228,52 @@ pub struct DllPipeline {
     menubar: LoadedModule,
     callback: Option<HostActionCallback>,
     applied: bool,
+    dwm_pid: u32,
+    explorer_pid: u32,
+    ipc_logs: VecDeque<String>,
 }
 
 impl DllPipeline {
     pub fn new(callback: Option<HostActionCallback>) -> Self {
+        let dwm_pid = find_process_pid("dwm.exe");
+        let explorer_pid = find_process_pid("explorer.exe");
         let mut pipe = Self {
-            dwm: LoadedModule::new("dwm_glass.dll", "glassforge_dwm", false),
-            dock: LoadedModule::new("tahoe_dock.dll", "glassforge_dock", true),
-            menubar: LoadedModule::new("menubar_hook.dll", "glassforge_menubar", true),
+            dwm: LoadedModule::new("dwm", "dwm_glass.dll", "glassforge_dwm", false),
+            dock: LoadedModule::new("dock", "tahoe_dock.dll", "glassforge_dock", true),
+            menubar: LoadedModule::new("menubar", "menubar_hook.dll", "glassforge_menubar", true),
             callback,
             applied: false,
+            dwm_pid,
+            explorer_pid,
+            ipc_logs: VecDeque::with_capacity(12),
         };
+        pipe.push_log(format!(
+            "Native Win32 IPC initialized (dwm.exe PID {}, explorer.exe PID {})",
+            dwm_pid, explorer_pid
+        ));
         pipe.verify_all();
         pipe
     }
 
+    pub fn push_log(&mut self, msg: impl AsRef<str>) {
+        let line = format!("[{}] {}", timestamp_now(), msg.as_ref());
+        self.ipc_logs.push_front(line);
+        while self.ipc_logs.len() > 8 {
+            self.ipc_logs.pop_back();
+        }
+    }
+
     pub fn verify_all(&mut self) -> PipelineTelemetry {
+        self.dwm_pid = find_process_pid("dwm.exe");
+        self.explorer_pid = find_process_pid("explorer.exe");
         self.dwm.load_and_verify(self.callback);
         self.dock.load_and_verify(self.callback);
         self.menubar.load_and_verify(self.callback);
+        let tel = self.telemetry();
+        self.push_log(format!(
+            "SHA-256 verified {}/{} x64 hook DLLs ({:.1} ms)",
+            tel.verified_count, tel.total_count, tel.total_latency_ms
+        ));
         self.telemetry()
     }
 
@@ -228,27 +281,106 @@ impl DllPipeline {
         let mut active_cfg = *cfg;
         active_cfg.applied = 1;
         self.applied = true;
-        // Apply sequentially: DWM compositor -> Transparent Menu Bar -> Floating Dock + Taskbar Hider
         self.dwm.apply(&active_cfg);
         self.menubar.apply(&active_cfg);
         self.dock.apply(&active_cfg);
+        self.push_log(format!(
+            "Applied Tahoe {} (blur {} px, dock {}, opacity {}%)",
+            active_cfg.palette().label,
+            active_cfg.blur_sigma,
+            active_cfg.dock_pos_key(),
+            active_cfg.effective_opacity_percent()
+        ));
+        self.telemetry()
+    }
+
+    pub fn apply_single(&mut self, target_id: &str, cfg: &GlassConfig) -> PipelineTelemetry {
+        let mut active_cfg = *cfg;
+        active_cfg.applied = 1;
+        self.applied = true;
+        match target_id {
+            "dwm" => {
+                self.dwm.load_and_verify(self.callback);
+                self.dwm.apply(&active_cfg);
+                self.push_log(format!(
+                    "Reloaded & hooked dwm_glass.dll (PID {}, {:.1} ms)",
+                    self.dwm_pid, self.dwm.latency_ms
+                ));
+            }
+            "dock" => {
+                self.dock.load_and_verify(self.callback);
+                self.dock.apply(&active_cfg);
+                self.push_log(format!(
+                    "Reloaded & hooked tahoe_dock.dll (PID {}, {:.1} ms)",
+                    self.explorer_pid, self.dock.latency_ms
+                ));
+            }
+            "menubar" => {
+                self.menubar.load_and_verify(self.callback);
+                self.menubar.apply(&active_cfg);
+                self.push_log(format!(
+                    "Reloaded & hooked menubar_hook.dll ({} tray icons bridged)",
+                    active_cfg.tray_mask.count_ones()
+                ));
+            }
+            _ => return self.apply(cfg),
+        }
+        self.telemetry()
+    }
+
+    pub fn eject_single(&mut self, target_id: &str) -> PipelineTelemetry {
+        match target_id {
+            "dwm" => {
+                self.dwm.restore();
+                self.push_log("Safely unloaded dwm_glass.dll; Win11 DWM chrome restored");
+            }
+            "dock" => {
+                self.dock.restore();
+                self.push_log("Safely unloaded tahoe_dock.dll; native Win11 taskbar restored");
+            }
+            "menubar" => {
+                self.menubar.restore();
+                self.push_log("Safely unloaded menubar_hook.dll; native Win11 tray restored");
+            }
+            _ => return self.restore_all(),
+        }
+        let any_active = self.dwm.status().active != 0
+            || self.dock.status().active != 0
+            || self.menubar.status().active != 0;
+        self.applied = any_active;
         self.telemetry()
     }
 
     pub fn update_if_applied(&mut self, cfg: &GlassConfig) -> PipelineTelemetry {
         if self.applied {
-            self.apply(cfg)
+            let mut active_cfg = *cfg;
+            active_cfg.applied = 1;
+            self.dwm.apply(&active_cfg);
+            self.menubar.apply(&active_cfg);
+            self.dock.apply(&active_cfg);
+            self.telemetry()
         } else {
             self.telemetry()
         }
     }
 
+    pub fn restart_service(&mut self, cfg: &GlassConfig) -> PipelineTelemetry {
+        let was_applied = self.applied;
+        self.restore_all();
+        self.verify_all();
+        if was_applied {
+            self.apply(cfg);
+        }
+        self.push_log("Restarted GlassForge Rust service & re-synced hook pipeline");
+        self.telemetry()
+    }
+
     pub fn restore_all(&mut self) -> PipelineTelemetry {
         self.applied = false;
-        // Restore in reverse order so Windows 11 taskbar returns cleanly first
         self.dock.restore();
         self.menubar.restore();
         self.dwm.restore();
+        self.push_log("Restored native Windows 11 taskbar, work area, and DWM defaults");
         self.telemetry()
     }
 
@@ -266,14 +398,21 @@ impl DllPipeline {
     pub fn telemetry(&self) -> PipelineTelemetry {
         let dlls = vec![self.dwm.info(), self.dock.info(), self.menubar.info()];
         let verified_count = dlls.iter().filter(|d| d.verified).count() as u32;
+        let active_count = dlls.iter().filter(|d| d.active).count() as u32;
         let total_latency: f64 = dlls.iter().map(|d| d.latency_ms).sum();
         PipelineTelemetry {
             verified_count,
             total_count: dlls.len() as u32,
+            active_count,
             total_latency_ms: (total_latency * 10.0).round() / 10.0,
             sha_ok: verified_count == dlls.len() as u32,
             applied: self.applied,
+            daemon_pid: unsafe { GetCurrentProcessId() },
+            daemon_mem_mb: get_current_process_memory_mb(),
+            dwm_pid: self.dwm_pid,
+            explorer_pid: self.explorer_pid,
             dlls,
+            ipc_logs: self.ipc_logs.iter().cloned().collect(),
         }
     }
 }
