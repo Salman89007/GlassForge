@@ -1,0 +1,13 @@
+[package]
+name = "tahoe-dock"
+version.workspace = true
+edition.workspace = true
+
+[lib]
+name = "tahoe_dock"
+crate-type = ["cdylib"]
+
+[dependencies]
+glassforge-common = { path = "../glassforge-common" }
+windows.workspace = true
+windows-core.workspace = true

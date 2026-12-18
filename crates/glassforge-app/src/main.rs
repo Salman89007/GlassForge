@@ -1,0 +1,554 @@
+#![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
+
+mod config;
+mod dll_bridge;
+mod ui_html;
+
+use std::borrow::Cow;
+use std::sync::OnceLock;
+use std::thread;
+
+use glassforge_common::taskbar::{find_all_taskbar_windows, get_primary_monitor_info};
+use glassforge_common::{
+    GlassConfig, HOST_ACTION_OPEN_STUDIO, HOST_ACTION_QUIT_APP, HOST_ACTION_RESTORE_SHELL,
+    HOST_ACTION_SET_BLUR, HOST_ACTION_SET_PRESET, HOST_ACTION_TOGGLE_CLEAR_ICONS,
+};
+use serde::{Deserialize, Serialize};
+use tao::dpi::{LogicalPosition, LogicalSize, Position, Size};
+use tao::event::{Event, WindowEvent};
+use tao::event_loop::{ControlFlow, EventLoopBuilder, EventLoopProxy};
+use tao::platform::windows::WindowExtWindows;
+use tao::window::{Icon, WindowBuilder};
+use windows::core::w;
+use windows::Win32::Foundation::{BOOL, ERROR_ALREADY_EXISTS, GetLastError, HWND};
+use windows::Win32::Graphics::Dwm::{
+    DwmSetWindowAttribute, DWMWA_CAPTION_COLOR, DWMWA_USE_IMMERSIVE_DARK_MODE,
+};
+use windows::Win32::System::Registry::{
+    RegGetValueW, HKEY_LOCAL_MACHINE, RRF_RT_REG_SZ,
+};
+use windows::Win32::System::Threading::CreateMutexW;
+use windows::Win32::UI::Input::KeyboardAndMouse::{
+    RegisterHotKey, UnregisterHotKey, MOD_ALT, MOD_CONTROL, MOD_SHIFT,
+};
+use windows::Win32::UI::WindowsAndMessaging::{
+    FindWindowW, GetMessageW, SetForegroundWindow, ShowWindow, MSG, SW_RESTORE, SW_SHOW, WM_HOTKEY,
+};
+use wry::http::Response;
+use wry::{WebContext, WebViewBuilder};
+
+use crate::config::{load_config, save_config};
+use crate::dll_bridge::{DllPipeline, PipelineTelemetry};
+use crate::ui_html::{build_studio_html, WALLPAPER_PNG};
+
+const WINDOW_TITLE: &str = "GlassForge — Windows 11 to macOS Tahoe Liquid Glass";
+
+#[derive(Debug)]
+enum UserEvent {
+    Ipc(String),
+    HostAction { action: u32, param: u32 },
+    EmergencyRestore,
+}
+
+static EVENT_PROXY: OnceLock<EventLoopProxy<UserEvent>> = OnceLock::new();
+
+extern "C" fn host_action_trampoline(action: u32, param: u32) {
+    if let Some(proxy) = EVENT_PROXY.get() {
+        let _ = proxy.send_event(UserEvent::HostAction { action, param });
+    }
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct IpcMessage {
+    cmd: String,
+    preset: Option<String>,
+    blur: Option<u32>,
+    radius: Option<u32>,
+    opacity: Option<u32>,
+    windows: Option<bool>,
+    menubar: Option<bool>,
+    dock: Option<bool>,
+    clear_icons: Option<bool>,
+}
+
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+struct JsConfigPayload {
+    preset: String,
+    blur: u32,
+    radius: u32,
+    opacity: u32,
+    windows: bool,
+    menubar: bool,
+    dock: bool,
+    clear_icons: bool,
+    applied: bool,
+}
+
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+struct SyncPayload {
+    config: JsConfigPayload,
+    telemetry: PipelineTelemetry,
+    resolution: String,
+    env_badge: String,
+    restored: bool,
+}
+
+impl From<&GlassConfig> for JsConfigPayload {
+    fn from(c: &GlassConfig) -> Self {
+        Self {
+            preset: c.preset_key().to_string(),
+            blur: c.blur_sigma,
+            radius: c.corner_radius,
+            opacity: c.opacity_percent,
+            windows: c.enable_windows != 0,
+            menubar: c.enable_menubar != 0,
+            dock: c.enable_dock != 0,
+            clear_icons: c.clear_glass_icons != 0,
+            applied: c.applied != 0,
+        }
+    }
+}
+
+fn emergency_show_taskbars() {
+    for hwnd in find_all_taskbar_windows() {
+        unsafe {
+            let _ = ShowWindow(hwnd, SW_SHOW);
+        }
+    }
+}
+
+fn install_panic_safety_hook() {
+    let default_hook = std::panic::take_hook();
+    std::panic::set_hook(Box::new(move |info| {
+        emergency_show_taskbars();
+        default_hook(info);
+    }));
+}
+
+fn read_registry_string(subkey: &str, value_name: &str) -> Option<String> {
+    let mut sub_w: Vec<u16> = subkey.encode_utf16().collect();
+    sub_w.push(0);
+    let mut val_w: Vec<u16> = value_name.encode_utf16().collect();
+    val_w.push(0);
+    let mut buf = [0u16; 128];
+    let mut bytes = (buf.len() * 2) as u32;
+    unsafe {
+        let res = RegGetValueW(
+            HKEY_LOCAL_MACHINE,
+            windows::core::PCWSTR(sub_w.as_ptr()),
+            windows::core::PCWSTR(val_w.as_ptr()),
+            RRF_RT_REG_SZ,
+            None,
+            Some(buf.as_mut_ptr().cast()),
+            Some(&mut bytes),
+        );
+        if res.is_ok() && bytes >= 2 {
+            let len = ((bytes / 2) as usize).saturating_sub(1);
+            Some(String::from_utf16_lossy(&buf[..len]))
+        } else {
+            None
+        }
+    }
+}
+
+fn detect_env_badge() -> String {
+    let display_ver = read_registry_string(
+        r"SOFTWARE\Microsoft\Windows NT\CurrentVersion",
+        "DisplayVersion",
+    )
+    .filter(|s| !s.is_empty())
+    .unwrap_or_else(|| "24H2".to_string());
+    format!("Rust · Native DWM · Win11 {}", display_ver)
+}
+
+fn detect_resolution() -> String {
+    let mon = get_primary_monitor_info();
+    format!("{}×{}", mon.width, mon.height)
+}
+
+fn build_window_icon() -> Option<Icon> {
+    let size = 64u32;
+    let mut rgba = vec![0u8; (size * size * 4) as usize];
+    let sf = size as f32;
+    let radius = sf * 0.22;
+    for y in 0..size {
+        for x in 0..size {
+            let fx = x as f32 + 0.5;
+            let fy = y as f32 + 0.5;
+            let qx = (fx - sf * 0.5).abs() - (sf * 0.44 - radius);
+            let qy = (fy - sf * 0.5).abs() - (sf * 0.44 - radius);
+            let sdf = (qx.max(0.0).powi(2) + qy.max(0.0).powi(2)).sqrt() + qx.max(qy).min(0.0)
+                - radius;
+            if sdf <= 0.75 {
+                let a = (0.75 - sdf).clamp(0.0, 1.0);
+                let t = fy / sf;
+                let mut r = t * 21.0;
+                let mut g = 101.0 + t * 27.0;
+                let mut b = 44.0 + t * 17.0;
+                if t < 0.35 {
+                    let s = (1.0 - t / 0.35) * 44.0;
+                    r += s;
+                    g += s;
+                    b += s;
+                }
+                let nx = (fx / sf) - 0.5;
+                let ny = (fy / sf) - 0.5;
+                let top_diamond = (nx.abs() * 1.45 + (ny + 0.14).abs() * 2.55) < 0.36;
+                let mid_band = ((nx.abs() * 1.45 + (ny - 0.02).abs() * 2.55) < 0.36)
+                    && ((nx.abs() * 1.45 + (ny - 0.02).abs() * 2.55) > 0.23)
+                    && ny > -0.02;
+                let bot_band = ((nx.abs() * 1.45 + (ny - 0.15).abs() * 2.55) < 0.36)
+                    && ((nx.abs() * 1.45 + (ny - 0.15).abs() * 2.55) > 0.23)
+                    && ny > 0.11;
+                if top_diamond {
+                    r = 250.0;
+                    g = 253.0;
+                    b = 250.0;
+                } else if mid_band || bot_band {
+                    r = 211.0;
+                    g = 255.0;
+                    b = 213.0;
+                }
+                let idx = ((y * size + x) * 4) as usize;
+                rgba[idx] = r.clamp(0.0, 255.0) as u8;
+                rgba[idx + 1] = g.clamp(0.0, 255.0) as u8;
+                rgba[idx + 2] = b.clamp(0.0, 255.0) as u8;
+                rgba[idx + 3] = (a * 255.0) as u8;
+            }
+        }
+    }
+    Icon::from_rgba(rgba, size, size).ok()
+}
+
+fn focus_existing_instance() {
+    let mut title_w: Vec<u16> = WINDOW_TITLE.encode_utf16().collect();
+    title_w.push(0);
+    unsafe {
+        if let Ok(hwnd) = FindWindowW(None, windows::core::PCWSTR(title_w.as_ptr())) {
+            if !hwnd.is_invalid() {
+                let _ = ShowWindow(hwnd, SW_SHOW);
+                let _ = ShowWindow(hwnd, SW_RESTORE);
+                let _ = SetForegroundWindow(hwnd);
+            }
+        }
+    }
+}
+
+fn spawn_emergency_hotkey_thread(proxy: EventLoopProxy<UserEvent>) {
+    let _ = thread::Builder::new()
+        .name("glassforge-hotkey".into())
+        .spawn(move || unsafe {
+            // Ctrl + Alt + Shift + R => Emergency Restore Windows 11 Shell
+            let mods = MOD_CONTROL | MOD_ALT | MOD_SHIFT;
+            if RegisterHotKey(HWND::default(), 9001, mods, 0x52).is_ok() {
+                let mut msg = MSG::default();
+                while GetMessageW(&mut msg, HWND::default(), 0, 0).as_bool() {
+                    if msg.message == WM_HOTKEY && msg.wParam.0 == 9001 {
+                        let _ = proxy.send_event(UserEvent::EmergencyRestore);
+                    }
+                }
+                let _ = UnregisterHotKey(HWND::default(), 9001);
+            }
+        });
+}
+
+fn sync_ui(
+    webview: &wry::WebView,
+    cfg: &GlassConfig,
+    telemetry: PipelineTelemetry,
+    resolution: &str,
+    env_badge: &str,
+    restored: bool,
+) {
+    let payload = SyncPayload {
+        config: JsConfigPayload::from(cfg),
+        telemetry,
+        resolution: resolution.to_string(),
+        env_badge: env_badge.to_string(),
+        restored,
+    };
+    if let Ok(json) = serde_json::to_string(&payload) {
+        let script = format!(
+            "if (window.__glassforgeSync) {{ window.__glassforgeSync({}); }}",
+            json
+        );
+        let _ = webview.evaluate_script(&script);
+    }
+}
+
+fn main() {
+    install_panic_safety_hook();
+
+    let args: Vec<String> = std::env::args().collect();
+    if args.iter().any(|a| a == "--restore") {
+        let mut pipe = DllPipeline::new(None);
+        pipe.restore_all();
+        emergency_show_taskbars();
+        return;
+    }
+
+    if args.iter().any(|a| a == "--verify-only") {
+        let pipe = DllPipeline::new(None);
+        let tel = pipe.telemetry();
+        let exit_code = if tel.sha_ok && tel.verified_count == tel.total_count {
+            0
+        } else {
+            1
+        };
+        std::process::exit(exit_code);
+    }
+
+    let auto_apply = args.iter().any(|a| a == "--apply");
+
+    // Ensure only one GlassForge instance manages the taskbar & overlays
+    let _instance_mutex = unsafe {
+        match CreateMutexW(None, false, w!("Global\\GlassForgeStudioSingleInstance")) {
+            Ok(h) => {
+                if GetLastError() == ERROR_ALREADY_EXISTS {
+                    focus_existing_instance();
+                    return;
+                }
+                Some(h)
+            }
+            Err(_) => None,
+        }
+    };
+
+    let event_loop = EventLoopBuilder::<UserEvent>::with_user_event().build();
+    let proxy = event_loop.create_proxy();
+    let _ = EVENT_PROXY.set(proxy.clone());
+    spawn_emergency_hotkey_thread(proxy.clone());
+
+    let mon = get_primary_monitor_info();
+    let dpi = mon.dpi_scale.max(1.0) as f64;
+    let logical_w = mon.width as f64 / dpi;
+    let logical_h = mon.height as f64 / dpi;
+    let win_w = (logical_w - 72.0).clamp(880.0, 1220.0);
+    let win_h = (logical_h - 122.0).clamp(540.0, 800.0);
+    let win_x = ((logical_w - win_w) * 0.5).max(16.0);
+    let win_y = 38.0;
+
+    let mut builder = WindowBuilder::new()
+        .with_title(WINDOW_TITLE)
+        .with_inner_size(Size::Logical(LogicalSize::new(win_w, win_h)))
+        .with_position(Position::Logical(LogicalPosition::new(win_x, win_y)))
+        .with_min_inner_size(Size::Logical(LogicalSize::new(820.0, 520.0)));
+
+    if let Some(icon) = build_window_icon() {
+        builder = builder.with_window_icon(Some(icon));
+    }
+
+    let window = builder.build(&event_loop).expect("create GlassForge Studio window");
+
+    // Style Studio native titlebar to match the clean light Studio header (#FFFFFF)
+    unsafe {
+        let studio_hwnd = HWND(window.hwnd() as *mut _);
+        let light = BOOL(0);
+        let caption_white: u32 = 0x00FF_FFFF;
+        let _ = DwmSetWindowAttribute(
+            studio_hwnd,
+            DWMWA_USE_IMMERSIVE_DARK_MODE,
+            (&light as *const BOOL).cast(),
+            std::mem::size_of::<BOOL>() as u32,
+        );
+        let _ = DwmSetWindowAttribute(
+            studio_hwnd,
+            DWMWA_CAPTION_COLOR,
+            (&caption_white as *const u32).cast(),
+            std::mem::size_of::<u32>() as u32,
+        );
+    }
+
+    let webview_data_dir = std::env::var_os("LOCALAPPDATA")
+        .map(std::path::PathBuf::from)
+        .unwrap_or_else(std::env::temp_dir)
+        .join("GlassForge")
+        .join("WebView2");
+    let _ = std::fs::create_dir_all(&webview_data_dir);
+    let mut web_context = WebContext::new(Some(webview_data_dir));
+
+    let studio_html = build_studio_html();
+    let ipc_proxy = proxy.clone();
+
+    let webview = WebViewBuilder::with_web_context(&mut web_context)
+        .with_custom_protocol("glassforge".into(), move |_webview_id, request| {
+            let path = request.uri().path();
+            if path == "/wallpaper.png" {
+                Response::builder()
+                    .status(200)
+                    .header("Content-Type", "image/png")
+                    .header("Cache-Control", "max-age=3600")
+                    .body(Cow::Borrowed(WALLPAPER_PNG))
+                    .unwrap()
+            } else {
+                Response::builder()
+                    .status(200)
+                    .header("Content-Type", "text/html; charset=utf-8")
+                    .body(Cow::Owned(studio_html.as_bytes().to_vec()))
+                    .unwrap()
+            }
+        })
+        .with_url("http://glassforge.localhost/index.html")
+        .with_ipc_handler(move |req| {
+            let body = req.body().clone();
+            let _ = ipc_proxy.send_event(UserEvent::Ipc(body));
+        })
+        .build(&window)
+        .expect("create WebView2 Studio UI");
+
+    let resolution = detect_resolution();
+    let env_badge = detect_env_badge();
+    let mut cfg = load_config();
+    cfg.applied = 0;
+
+    let mut pipeline = DllPipeline::new(Some(host_action_trampoline));
+    if auto_apply {
+        cfg.applied = 1;
+        let _ = pipeline.apply(&cfg);
+    }
+
+    event_loop.run(move |event, _, control_flow| {
+        *control_flow = ControlFlow::Wait;
+
+        match event {
+            Event::WindowEvent {
+                event: WindowEvent::CloseRequested,
+                ..
+            } => {
+                if pipeline.is_applied() {
+                    // Keep Tahoe Dock & Menu Bar running cleanly; click GlassForge icon on Dock or Menu Bar to reopen Studio
+                    window.set_visible(false);
+                } else {
+                    pipeline.shutdown_all();
+                    *control_flow = ControlFlow::Exit;
+                }
+            }
+
+            Event::UserEvent(UserEvent::EmergencyRestore) => {
+                cfg.applied = 0;
+                let tel = pipeline.restore_all();
+                emergency_show_taskbars();
+                save_config(&cfg);
+                window.set_visible(true);
+                window.set_minimized(false);
+                window.set_focus();
+                sync_ui(&webview, &cfg, tel, &resolution, &env_badge, true);
+            }
+
+            Event::UserEvent(UserEvent::HostAction { action, param }) => match action {
+                HOST_ACTION_OPEN_STUDIO => {
+                    window.set_visible(true);
+                    window.set_minimized(false);
+                    window.set_focus();
+                }
+                HOST_ACTION_RESTORE_SHELL => {
+                    cfg.applied = 0;
+                    let tel = pipeline.restore_all();
+                    emergency_show_taskbars();
+                    save_config(&cfg);
+                    window.set_visible(true);
+                    window.set_focus();
+                    sync_ui(&webview, &cfg, tel, &resolution, &env_badge, true);
+                }
+                HOST_ACTION_QUIT_APP => {
+                    cfg.applied = 0;
+                    save_config(&cfg);
+                    pipeline.shutdown_all();
+                    emergency_show_taskbars();
+                    *control_flow = ControlFlow::Exit;
+                }
+                HOST_ACTION_SET_PRESET => {
+                    cfg.preset = param.min(2);
+                    let pal = cfg.palette();
+                    cfg.blur_sigma = pal.default_blur;
+                    cfg.opacity_percent = pal.default_opacity;
+                    save_config(&cfg);
+                    let tel = pipeline.update_if_applied(&cfg);
+                    sync_ui(&webview, &cfg, tel, &resolution, &env_badge, false);
+                }
+                HOST_ACTION_SET_BLUR => {
+                    cfg.blur_sigma = param.clamp(4, 48);
+                    save_config(&cfg);
+                    let tel = pipeline.update_if_applied(&cfg);
+                    sync_ui(&webview, &cfg, tel, &resolution, &env_badge, false);
+                }
+                HOST_ACTION_TOGGLE_CLEAR_ICONS => {
+                    cfg.clear_glass_icons = if cfg.clear_glass_icons != 0 { 0 } else { 1 };
+                    save_config(&cfg);
+                    let tel = pipeline.update_if_applied(&cfg);
+                    sync_ui(&webview, &cfg, tel, &resolution, &env_badge, false);
+                }
+                _ => {}
+            },
+
+            Event::UserEvent(UserEvent::Ipc(raw)) => {
+                let Ok(msg) = serde_json::from_str::<IpcMessage>(&raw) else {
+                    return;
+                };
+                match msg.cmd.as_str() {
+                    "init" => {
+                        let tel = pipeline.telemetry();
+                        sync_ui(&webview, &cfg, tel, &resolution, &env_badge, false);
+                    }
+                    "verify" => {
+                        let tel = pipeline.verify_all();
+                        sync_ui(&webview, &cfg, tel, &resolution, &env_badge, false);
+                    }
+                    "apply" => {
+                        cfg.applied = 1;
+                        save_config(&cfg);
+                        let tel = pipeline.apply(&cfg);
+                        sync_ui(&webview, &cfg, tel, &resolution, &env_badge, false);
+                    }
+                    "restore" => {
+                        cfg.applied = 0;
+                        save_config(&cfg);
+                        let tel = pipeline.restore_all();
+                        emergency_show_taskbars();
+                        sync_ui(&webview, &cfg, tel, &resolution, &env_badge, true);
+                    }
+                    "update_config" => {
+                        if let Some(p) = msg.preset {
+                            cfg.preset = GlassConfig::preset_from_key(&p);
+                        }
+                        if let Some(b) = msg.blur {
+                            cfg.blur_sigma = b.clamp(4, 48);
+                        }
+                        if let Some(r) = msg.radius {
+                            cfg.corner_radius = r.clamp(8, 24);
+                        }
+                        if let Some(o) = msg.opacity {
+                            cfg.opacity_percent = o.clamp(20, 85);
+                        }
+                        if let Some(v) = msg.windows {
+                            cfg.enable_windows = u32::from(v);
+                        }
+                        if let Some(v) = msg.menubar {
+                            cfg.enable_menubar = u32::from(v);
+                        }
+                        if let Some(v) = msg.dock {
+                            cfg.enable_dock = u32::from(v);
+                        }
+                        if let Some(v) = msg.clear_icons {
+                            cfg.clear_glass_icons = u32::from(v);
+                        }
+                        save_config(&cfg);
+                        let tel = pipeline.update_if_applied(&cfg);
+                        sync_ui(&webview, &cfg, tel, &resolution, &env_badge, false);
+                    }
+                    _ => {}
+                }
+            }
+
+            Event::LoopDestroyed => {
+                pipeline.shutdown_all();
+                emergency_show_taskbars();
+            }
+
+            _ => {}
+        }
+    });
+}

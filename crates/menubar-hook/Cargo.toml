@@ -1,0 +1,13 @@
+[package]
+name = "menubar-hook"
+version.workspace = true
+edition.workspace = true
+
+[lib]
+name = "menubar_hook"
+crate-type = ["cdylib"]
+
+[dependencies]
+glassforge-common = { path = "../glassforge-common" }
+windows.workspace = true
+windows-core.workspace = true

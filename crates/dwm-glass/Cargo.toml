@@ -1,0 +1,12 @@
+[package]
+name = "dwm-glass"
+version.workspace = true
+edition.workspace = true
+
+[lib]
+name = "dwm_glass"
+crate-type = ["cdylib"]
+
+[dependencies]
+glassforge-common = { path = "../glassforge-common" }
+windows.workspace = true
