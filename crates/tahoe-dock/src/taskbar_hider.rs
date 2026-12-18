@@ -4,9 +4,11 @@ use std::thread::{self, JoinHandle};
 use std::time::Duration;
 
 use glassforge_common::taskbar::{
-    find_all_taskbar_windows, get_primary_monitor_info, get_work_area, set_work_area,
+    compute_tahoe_work_area, find_all_taskbar_windows, fit_all_open_windows_to_work_area,
+    get_taskbar_appbar_state, get_work_area, save_shell_backup_if_missing,
+    set_taskbar_appbar_state, set_taskbar_autohide_state, set_work_area, take_shell_backup,
 };
-use glassforge_common::{GlassConfig, DOCK_POS_LEFT, DOCK_POS_RIGHT};
+use glassforge_common::GlassConfig;
 use windows::Win32::Foundation::RECT;
 use windows::Win32::UI::WindowsAndMessaging::{
     IsWindowVisible, SetWindowPos, ShowWindow, HWND_TOPMOST, SWP_HIDEWINDOW, SWP_NOACTIVATE,
@@ -14,44 +16,71 @@ use windows::Win32::UI::WindowsAndMessaging::{
 };
 
 /// Completely hides the Windows 11 taskbar on primary and secondary monitors,
-/// keeps Explorer from popping it back up via a lightweight watchdog, adjusts the
-/// monitor work area for the active Tahoe Dock edge/auto-hide state, and cleanly
-/// restores taskbar visibility and work area on exit or restore.
+/// switches Explorer's taskbar AppBar state to `ABS_AUTOHIDE` so Explorer releases its
+/// 48px bottom reservation (eliminating the empty bottom strip), enforces the exact
+/// Tahoe work area `(0, bar_h, screen_w, screen_h)` so every app fits cleanly below the
+/// Menu Bar and utilizes 100% of the vertical space, and cleanly restores taskbar
+/// visibility, AppBar state, and work area on exit or restore.
 pub struct TaskbarHider {
     running: Arc<AtomicBool>,
+    menubar_enabled: Arc<AtomicBool>,
+    enforce_work_area: Arc<AtomicBool>,
     watchdog: Option<JoinHandle<()>>,
     saved_work_area: Mutex<Option<RECT>>,
+    saved_taskbar_state: Mutex<Option<usize>>,
 }
 
 impl Default for TaskbarHider {
     fn default() -> Self {
         Self {
             running: Arc::new(AtomicBool::new(false)),
+            menubar_enabled: Arc::new(AtomicBool::new(true)),
+            enforce_work_area: Arc::new(AtomicBool::new(true)),
             watchdog: None,
             saved_work_area: Mutex::new(None),
+            saved_taskbar_state: Mutex::new(None),
         }
     }
 }
 
 impl TaskbarHider {
     pub fn hide_completely(&mut self, cfg: &GlassConfig) {
-        if let Ok(mut saved) = self.saved_work_area.lock() {
-            if saved.is_none() {
-                let current = get_work_area();
-                if current.right > current.left && current.bottom > current.top {
-                    *saved = Some(current);
-                }
+        let orig_work = get_work_area();
+        let orig_state = get_taskbar_appbar_state();
+
+        if let Ok(mut saved_rc) = self.saved_work_area.lock() {
+            if saved_rc.is_none() && orig_work.right > orig_work.left && orig_work.bottom > orig_work.top
+            {
+                *saved_rc = Some(orig_work);
+            }
+        }
+        if let Ok(mut saved_st) = self.saved_taskbar_state.lock() {
+            if saved_st.is_none() {
+                *saved_st = Some(orig_state);
             }
         }
 
+        save_shell_backup_if_missing(orig_state, orig_work);
+
+        // Release Explorer's 48px bottom taskbar reservation cleanly so zero empty strip remains
+        set_taskbar_autohide_state(true);
         hide_all_taskbars_now();
+
+        self.menubar_enabled
+            .store(cfg.enable_menubar != 0, Ordering::SeqCst);
+        self.enforce_work_area
+            .store((cfg.dock_hook_mask & 0b0001) != 0, Ordering::SeqCst);
+
         self.apply_tahoe_work_area(cfg);
 
         if !self.running.swap(true, Ordering::SeqCst) {
             let flag = Arc::clone(&self.running);
+            let mb_flag = Arc::clone(&self.menubar_enabled);
+            let wa_flag = Arc::clone(&self.enforce_work_area);
             let handle = thread::Builder::new()
                 .name("glassforge-taskbar-guard".into())
                 .spawn(move || {
+                    let mut ticks = 0u32;
                     while flag.load(Ordering::Relaxed) {
                         for hwnd in find_all_taskbar_windows() {
                             unsafe {
@@ -73,7 +102,23 @@ impl TaskbarHider {
                                 }
                             }
                         }
-                        thread::sleep(Duration::from_millis(120));
+
+                        // Periodically verify Explorer hasn't re-created a 48px empty bottom strip
+                        // or cleared the top Menu Bar reservation.
+                        ticks = ticks.wrapping_add(1);
+                        if ticks % 5 == 0 && wa_flag.load(Ordering::Relaxed) {
+                            let expected = compute_tahoe_work_area(mb_flag.load(Ordering::Relaxed));
+                            let cur = get_work_area();
+                            let drifted = (cur.top - expected.top).abs() > 2
+                                || (cur.bottom - expected.bottom).abs() > 2
+                                || (cur.left - expected.left).abs() > 2
+                                || (cur.right - expected.right).abs() > 2;
+                            if drifted {
+                                set_work_area(expected);
+                            }
+                        }
+
+                        thread::sleep(Duration::from_millis(140));
                     }
                 })
                 .ok();
@@ -82,37 +127,18 @@ impl TaskbarHider {
     }
 
     pub fn apply_tahoe_work_area(&self, cfg: &GlassConfig) {
-        if (cfg.dock_hook_mask & 0b0001) == 0 {
+        self.menubar_enabled
+            .store(cfg.enable_menubar != 0, Ordering::SeqCst);
+        let enforce = (cfg.dock_hook_mask & 0b0001) != 0;
+        self.enforce_work_area.store(enforce, Ordering::SeqCst);
+        if !enforce {
             return;
         }
-        let mon = get_primary_monitor_info();
-        let dpi = mon.dpi_scale.clamp(1.0, 2.5);
-        let top_pad = if cfg.enable_menubar != 0 {
-            (30.0 * dpi).round() as i32
-        } else {
-            0
-        };
-
-        let dock_pad = if cfg.dock_autohide != 0 {
-            0
-        } else {
-            let base = (cfg.dock_icon_size.clamp(32, 52) as f32) + 38.0;
-            (base * dpi).round() as i32
-        };
-
-        let (left_pad, right_pad, bottom_pad) = match cfg.dock_position {
-            DOCK_POS_LEFT => (dock_pad, 0, 0),
-            DOCK_POS_RIGHT => (0, dock_pad, 0),
-            _ => (0, 0, dock_pad),
-        };
-
-        let target = RECT {
-            left: mon.full_rect.left + left_pad,
-            top: mon.full_rect.top + top_pad,
-            right: (mon.full_rect.right - right_pad).max(mon.full_rect.left + left_pad + 400),
-            bottom: (mon.full_rect.bottom - bottom_pad).max(mon.full_rect.top + top_pad + 300),
-        };
+        // Full vertical utilization from right below the top Menu Bar all the way to the
+        // bottom screen edge — ZERO empty strip around the floating Tahoe Dock.
+        let target = compute_tahoe_work_area(cfg.enable_menubar != 0);
         set_work_area(target);
+        fit_all_open_windows_to_work_area(target);
     }
 
     pub fn restore_completely(&mut self) {
@@ -120,6 +146,18 @@ impl TaskbarHider {
         if let Some(handle) = self.watchdog.take() {
             let _ = handle.join();
         }
+
+        let backup = take_shell_backup();
+
+        // Restore original taskbar auto-hide state before re-showing Shell_TrayWnd
+        let orig_state = self
+            .saved_taskbar_state
+            .lock()
+            .ok()
+            .and_then(|mut g| g.take())
+            .or_else(|| backup.map(|(st, _)| st))
+            .unwrap_or(0);
+        set_taskbar_appbar_state(orig_state);
 
         for hwnd in find_all_taskbar_windows() {
             unsafe {
@@ -136,8 +174,14 @@ impl TaskbarHider {
             }
         }
 
-        if let Ok(mut saved) = self.saved_work_area.lock() {
-            if let Some(orig) = saved.take() {
+        let orig_work = self
+            .saved_work_area
+            .lock()
+            .ok()
+            .and_then(|mut g| g.take())
+            .or_else(|| backup.map(|(_, rc)| rc));
+        if let Some(orig) = orig_work {
+            if orig.right > orig.left && orig.bottom > orig.top {
                 set_work_area(orig);
             }
         }

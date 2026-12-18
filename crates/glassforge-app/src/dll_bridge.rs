@@ -281,9 +281,12 @@ impl DllPipeline {
         let mut active_cfg = *cfg;
         active_cfg.applied = 1;
         self.applied = true;
-        self.dwm.apply(&active_cfg);
-        self.menubar.apply(&active_cfg);
+        // 1. Hide Win11 taskbar & release bottom reservation first
         self.dock.apply(&active_cfg);
+        // 2. Register top Menu Bar AppBar & reserve top strip cleanly
+        self.menubar.apply(&active_cfg);
+        // 3. Apply DWM liquid glass + fit & clamp all windows below Menu Bar
+        self.dwm.apply(&active_cfg);
         self.push_log(format!(
             "Applied Tahoe {} (blur {} px, dock {}, opacity {}%)",
             active_cfg.palette().label,
@@ -355,9 +358,9 @@ impl DllPipeline {
         if self.applied {
             let mut active_cfg = *cfg;
             active_cfg.applied = 1;
-            self.dwm.apply(&active_cfg);
-            self.menubar.apply(&active_cfg);
             self.dock.apply(&active_cfg);
+            self.menubar.apply(&active_cfg);
+            self.dwm.apply(&active_cfg);
             self.telemetry()
         } else {
             self.telemetry()
@@ -377,8 +380,11 @@ impl DllPipeline {
 
     pub fn restore_all(&mut self) -> PipelineTelemetry {
         self.applied = false;
-        self.dock.restore();
+        // 1. Remove top Menu Bar AppBar first so Windows releases top reservation
         self.menubar.restore();
+        // 2. Restore Windows 11 taskbar visibility, AppBar state & original work area
+        self.dock.restore();
+        // 3. Restore default Windows 11 DWM chrome on styled windows
         self.dwm.restore();
         self.push_log("Restored native Windows 11 taskbar, work area, and DWM defaults");
         self.telemetry()
@@ -386,8 +392,8 @@ impl DllPipeline {
 
     pub fn shutdown_all(&mut self) {
         self.applied = false;
-        self.dock.shutdown();
         self.menubar.shutdown();
+        self.dock.shutdown();
         self.dwm.shutdown();
     }
 

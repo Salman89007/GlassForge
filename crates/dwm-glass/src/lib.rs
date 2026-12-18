@@ -7,15 +7,18 @@ use std::thread::{self, JoinHandle};
 use std::time::Instant;
 
 use glassforge_common::dwm::{apply_window_liquid_glass, restore_window_dwm_defaults};
-use glassforge_common::taskbar::is_normal_app_window;
+use glassforge_common::taskbar::{
+    compute_tahoe_work_area, fit_all_open_windows_to_work_area, fit_window_to_work_area,
+    is_normal_app_window,
+};
 use glassforge_common::{GlassConfig, HookStatus, GLASSFORGE_API_VERSION};
 use windows::Win32::Foundation::{BOOL, HWND, LPARAM, WPARAM};
 use windows::Win32::System::Threading::{GetCurrentProcessId, GetCurrentThreadId};
 use windows::Win32::UI::Accessibility::{SetWinEventHook, UnhookWinEvent, HWINEVENTHOOK};
 use windows::Win32::UI::WindowsAndMessaging::{
     EnumWindows, GetMessageW, GetWindowThreadProcessId, IsWindow, PostThreadMessageW,
-    EVENT_OBJECT_CREATE, EVENT_OBJECT_SHOW, EVENT_SYSTEM_FOREGROUND, MSG, OBJID_WINDOW,
-    WINEVENT_OUTOFCONTEXT, WINEVENT_SKIPOWNPROCESS, WM_QUIT,
+    EVENT_OBJECT_CREATE, EVENT_OBJECT_SHOW, EVENT_SYSTEM_FOREGROUND, EVENT_SYSTEM_MOVESIZEEND,
+    MSG, OBJID_WINDOW, WINEVENT_OUTOFCONTEXT, WINEVENT_SKIPOWNPROCESS, WM_QUIT,
 };
 
 struct DwmEngine {
@@ -113,6 +116,12 @@ unsafe extern "system" fn win_event_proc(
         let us = start.elapsed().as_micros().min(u32::MAX as u128) as u32;
         LAST_LATENCY_US.store(us.max(50), Ordering::Relaxed);
     }
+
+    // Ensure newly opened / focused / moved apps fit cleanly below the top Menu Bar
+    if cfg.enable_menubar != 0 {
+        let work = compute_tahoe_work_area(true);
+        fit_window_to_work_area(hwnd, work, false);
+    }
 }
 
 fn start_hook_thread(guard: &mut DwmEngine) {
@@ -145,6 +154,15 @@ fn start_hook_thread(guard: &mut DwmEngine) {
                 0,
                 flags,
             );
+            let h3 = SetWinEventHook(
+                EVENT_SYSTEM_MOVESIZEEND,
+                EVENT_SYSTEM_MOVESIZEEND,
+                None,
+                Some(win_event_proc),
+                0,
+                0,
+                flags,
+            );
 
             let mut msg = MSG::default();
             while GetMessageW(&mut msg, HWND::default(), 0, 0).as_bool() {}
@@ -154,6 +172,9 @@ fn start_hook_thread(guard: &mut DwmEngine) {
             }
             if !h2.is_invalid() {
                 let _ = UnhookWinEvent(h2);
+            }
+            if !h3.is_invalid() {
+                let _ = UnhookWinEvent(h3);
             }
         })
         .ok();
@@ -192,6 +213,9 @@ fn apply_to_all_open_windows(guard: &mut DwmEngine) {
         .retain(|&raw| unsafe { IsWindow(HWND(raw as *mut _)).as_bool() });
 
     HOOKED_COUNT.store(guard.styled_windows.len() as u32, Ordering::Relaxed);
+    if cfg.enable_menubar != 0 {
+        fit_all_open_windows_to_work_area(compute_tahoe_work_area(true));
+    }
     let us = start.elapsed().as_micros().min(u32::MAX as u128) as u32;
     LAST_LATENCY_US.store(us.max(120), Ordering::Relaxed);
 }

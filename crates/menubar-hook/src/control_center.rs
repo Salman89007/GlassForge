@@ -287,15 +287,18 @@ fn paint_control_center(hwnd: HWND, st: &mut ControlCenterState) {
                 1.30,
             );
 
+            // Exact GlassForge Design System palette tokens:
+            // Dark on-surface #E1E3E4 / on-surface-variant #BECABC
+            // Light on-surface #191C1D / on-surface-variant #3F493F
             let (text_r, text_g, text_b) = if is_dark {
-                (0.92, 0.94, 0.95)
+                (0.882, 0.890, 0.894)
             } else {
-                (0.10, 0.11, 0.12)
+                (0.098, 0.110, 0.114)
             };
             let (muted_r, muted_g, muted_b) = if is_dark {
-                (0.72, 0.78, 0.74)
+                (0.745, 0.792, 0.737)
             } else {
-                (0.25, 0.29, 0.25)
+                (0.247, 0.286, 0.247)
             };
             let (acc_r, acc_g, acc_b) = st.config.accent_rgb_f(false);
             let (acc_hi_r, acc_hi_g, acc_hi_b) = st.config.accent_rgb_f(is_dark);

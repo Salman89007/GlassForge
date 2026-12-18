@@ -10,7 +10,9 @@ use std::borrow::Cow;
 use std::sync::OnceLock;
 use std::thread;
 
-use glassforge_common::taskbar::{find_all_taskbar_windows, get_primary_monitor_info};
+use glassforge_common::taskbar::{
+    get_primary_monitor_info, restore_native_windows_shell_fallback,
+};
 use glassforge_common::{
     GlassConfig, HOST_ACTION_OPEN_STUDIO, HOST_ACTION_OPEN_TRAY_MANAGER, HOST_ACTION_QUIT_APP,
     HOST_ACTION_RESTORE_SHELL, HOST_ACTION_SET_BLUR, HOST_ACTION_SET_PRESET,
@@ -190,11 +192,7 @@ impl From<&GlassConfig> for JsConfigPayload {
 }
 
 fn emergency_show_taskbars() {
-    for hwnd in find_all_taskbar_windows() {
-        unsafe {
-            let _ = ShowWindow(hwnd, SW_SHOW);
-        }
-    }
+    restore_native_windows_shell_fallback();
 }
 
 fn install_panic_safety_hook() {
@@ -238,7 +236,7 @@ fn detect_env_badge() -> String {
     )
     .filter(|s| !s.is_empty())
     .unwrap_or_else(|| "24H2".to_string());
-    format!("v2.0.0 · Rust · Native DWM · Win11 {}", display_ver)
+    format!("v2.0.1 · Rust · Native DWM · Win11 {}", display_ver)
 }
 
 fn detect_resolution() -> String {

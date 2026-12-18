@@ -1,8 +1,12 @@
+use std::mem::size_of;
 use std::sync::OnceLock;
 
 use glassforge_common::dwm::apply_overlay_acrylic;
 use glassforge_common::graphics::GlassCanvas;
-use glassforge_common::taskbar::get_primary_monitor_info;
+use glassforge_common::taskbar::{
+    compute_tahoe_menubar_height, compute_tahoe_work_area, fit_all_open_windows_to_work_area,
+    get_primary_monitor_info,
+};
 use glassforge_common::{
     GlassConfig, HOST_ACTION_OPEN_STUDIO, HOST_ACTION_OPEN_TRAY_MANAGER, HOST_ACTION_QUIT_APP,
     HOST_ACTION_RESTORE_SHELL, HOST_ACTION_SET_PRESET, HOST_ACTION_TOGGLE_CLEAR_ICONS,
@@ -24,7 +28,10 @@ use windows::Win32::UI::Controls::WM_MOUSELEAVE;
 use windows::Win32::UI::Input::KeyboardAndMouse::{
     TrackMouseEvent, TME_LEAVE, TRACKMOUSEEVENT,
 };
-use windows::Win32::UI::Shell::ShellExecuteW;
+use windows::Win32::UI::Shell::{
+    SHAppBarMessage, ShellExecuteW, ABE_TOP, ABM_NEW, ABM_QUERYPOS, ABM_REMOVE, ABM_SETPOS,
+    ABN_POSCHANGED, APPBARDATA,
+};
 use windows::Win32::UI::WindowsAndMessaging::{
     AppendMenuW, CreatePopupMenu, CreateWindowExW, DefWindowProcW, DestroyMenu, DestroyWindow,
     GetClientRect, GetWindowLongPtrW, KillTimer, LoadCursorW, PostQuitMessage, RegisterClassW,
@@ -41,6 +48,7 @@ use crate::system_info::{query_system_snapshot, SystemSnapshot};
 
 pub const WM_MENUBAR_UPDATE: u32 = WM_APP + 10;
 pub const WM_MENUBAR_STOP: u32 = WM_APP + 11;
+const WM_APPBAR_CALLBACK: u32 = WM_APP + 12;
 
 const MENUBAR_CLASS: PCWSTR = w!("GlassForgeMenuBarWnd");
 const TIMER_REFRESH: usize = 101;
@@ -52,6 +60,7 @@ pub struct MenuBarState {
     dpi_scale: f32,
     screen_w: i32,
     bar_h: i32,
+    appbar_registered: bool,
     canvas: Option<GlassCanvas>,
     control_center: Option<ControlCenterWindow>,
     hover_item: i32,
@@ -60,6 +69,75 @@ pub struct MenuBarState {
 
 fn s(v: f32, dpi: f32) -> f32 {
     (v * dpi).round()
+}
+
+/// Registers `GlassForgeMenuBarWnd` as a real native Windows Top AppBar (`ABE_TOP`) so Windows
+/// reserves the exact 30px (DPI-scaled) top edge and all maximized/opened apps sit cleanly below it.
+unsafe fn register_or_position_top_appbar(hwnd: HWND, st: &mut MenuBarState) {
+    let mon = get_primary_monitor_info();
+    let dpi = mon.dpi_scale.clamp(1.0, 2.5);
+    let bar_h = compute_tahoe_menubar_height(dpi);
+    st.dpi_scale = dpi;
+    st.screen_w = mon.width;
+    st.bar_h = bar_h;
+
+    if !st.appbar_registered {
+        let mut abd_new = APPBARDATA {
+            cbSize: size_of::<APPBARDATA>() as u32,
+            hWnd: hwnd,
+            uCallbackMessage: WM_APPBAR_CALLBACK,
+            ..Default::default()
+        };
+        if SHAppBarMessage(ABM_NEW, &mut abd_new) != 0 {
+            st.appbar_registered = true;
+        }
+    }
+
+    let mut target_rc = RECT {
+        left: mon.full_rect.left,
+        top: mon.full_rect.top,
+        right: mon.full_rect.right,
+        bottom: mon.full_rect.top + bar_h,
+    };
+
+    if st.appbar_registered {
+        let mut abd = APPBARDATA {
+            cbSize: size_of::<APPBARDATA>() as u32,
+            hWnd: hwnd,
+            uEdge: ABE_TOP,
+            rc: target_rc,
+            ..Default::default()
+        };
+        let _ = SHAppBarMessage(ABM_QUERYPOS, &mut abd);
+        abd.rc.top = mon.full_rect.top;
+        abd.rc.bottom = abd.rc.top + bar_h;
+        abd.rc.left = mon.full_rect.left;
+        abd.rc.right = mon.full_rect.right;
+        let _ = SHAppBarMessage(ABM_SETPOS, &mut abd);
+        target_rc = abd.rc;
+    }
+
+    let _ = SetWindowPos(
+        hwnd,
+        HWND_TOPMOST,
+        target_rc.left,
+        target_rc.top,
+        (target_rc.right - target_rc.left).max(320),
+        (target_rc.bottom - target_rc.top).max(bar_h),
+        SWP_NOACTIVATE,
+    );
+}
+
+unsafe fn unregister_top_appbar(hwnd: HWND, st: &mut MenuBarState) {
+    if st.appbar_registered {
+        let mut abd = APPBARDATA {
+            cbSize: size_of::<APPBARDATA>() as u32,
+            hWnd: hwnd,
+            ..Default::default()
+        };
+        let _ = SHAppBarMessage(ABM_REMOVE, &mut abd);
+        st.appbar_registered = false;
+    }
 }
 
 pub fn run_menubar_loop(
@@ -87,7 +165,7 @@ pub fn run_menubar_loop(
 
         let mon = get_primary_monitor_info();
         let dpi = mon.dpi_scale.clamp(1.0, 2.5);
-        let bar_h = s(30.0, dpi) as i32;
+        let bar_h = compute_tahoe_menubar_height(dpi);
 
         let Ok(hwnd) = CreateWindowExW(
             WS_EX_TOPMOST | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE,
@@ -116,6 +194,7 @@ pub fn run_menubar_loop(
             dpi_scale: dpi,
             screen_w: mon.width,
             bar_h,
+            appbar_registered: false,
             canvas: GlassCanvas::new().ok(),
             control_center: cc,
             hover_item: -1,
@@ -125,15 +204,8 @@ pub fn run_menubar_loop(
         SetWindowLongPtrW(hwnd, GWLP_USERDATA, raw_ptr as isize);
 
         apply_overlay_acrylic(hwnd, &initial_config, 0.78, false);
-        let _ = SetWindowPos(
-            hwnd,
-            HWND_TOPMOST,
-            mon.full_rect.left,
-            mon.full_rect.top,
-            mon.width,
-            bar_h,
-            SWP_NOACTIVATE,
-        );
+        register_or_position_top_appbar(hwnd, &mut *raw_ptr);
+        fit_all_open_windows_to_work_area(compute_tahoe_work_area(true));
         let _ = SetTimer(hwnd, TIMER_REFRESH, 500, None);
         let _ = InvalidateRect(hwnd, None, false);
         let _ = hwnd_tx.send(hwnd.0 as isize);
@@ -577,9 +649,10 @@ fn paint_menubar(hwnd: HWND, st: &mut MenuBarState) {
 
             let dark_text = !is_dark && st.config.preset == PRESET_TINTED;
             let eff_opacity = st.config.effective_opacity_percent();
-            let bg_alpha = ((eff_opacity as f32 / 100.0) * 0.64).clamp(0.24, 0.86);
+            let bg_alpha = ((eff_opacity as f32 / 100.0) * 0.68).clamp(0.28, 0.88);
+            // Exact GlassForge palette: surface-variant #DAE6D7 (light tinted) vs dark surface #111415
             let bg_brush = if dark_text {
-                canvas.solid_brush(0.86, 0.91, 0.85, bg_alpha)
+                canvas.solid_brush(0.855, 0.902, 0.843, bg_alpha)
             } else {
                 canvas.solid_brush(0.067, 0.078, 0.082, bg_alpha)
             };
@@ -597,8 +670,9 @@ fn paint_menubar(hwnd: HWND, st: &mut MenuBarState) {
                 }
             }
 
-            let hairline_alpha = if dark_text { 0.35 } else { 0.18 };
-            if let Ok(line_brush) = canvas.solid_brush(1.0, 1.0, 1.0, hairline_alpha) {
+            let hairline_alpha = if dark_text { 0.42 } else { 0.20 };
+            // outline-variant #BECABC on light tinted, dark outline-variant #3F493F / subtle specular on dark
+            if let Ok(line_brush) = canvas.solid_brush(0.745, 0.792, 0.737, hairline_alpha) {
                 unsafe {
                     canvas.rt.DrawLine(
                         D2D_POINT_2F { x: 0.0, y: hf - 0.5 },
@@ -610,10 +684,11 @@ fn paint_menubar(hwnd: HWND, st: &mut MenuBarState) {
                 }
             }
 
+            // Exact GlassForge text tokens: light on-surface #191C1D vs dark on-surface #E1E3E4
             let (fg_r, fg_g, fg_b) = if dark_text {
-                (0.09, 0.11, 0.10)
+                (0.098, 0.110, 0.114)
             } else {
-                (0.93, 0.95, 0.96)
+                (0.882, 0.890, 0.894)
             };
             let (acc_r, acc_g, acc_b) = st.config.accent_rgb_f(!dark_text);
             let hover_alpha = if dark_text { 0.12 } else { 0.16 };
@@ -891,10 +966,17 @@ unsafe extern "system" fn menubar_wnd_proc(
             }
             LRESULT(0)
         }
+        WM_APPBAR_CALLBACK => {
+            if wparam.0 as u32 == ABN_POSCHANGED {
+                register_or_position_top_appbar(hwnd, st);
+            }
+            LRESULT(0)
+        }
         WM_MENUBAR_STOP => {
             if let Some(cc) = &st.control_center {
                 cc.hide();
             }
+            unregister_top_appbar(hwnd, st);
             let _ = KillTimer(hwnd, TIMER_REFRESH);
             let _ = DestroyWindow(hwnd);
             LRESULT(0)
@@ -994,6 +1076,7 @@ unsafe extern "system" fn menubar_wnd_proc(
             LRESULT(0)
         }
         WM_DESTROY => {
+            unregister_top_appbar(hwnd, st);
             PostQuitMessage(0);
             LRESULT(0)
         }

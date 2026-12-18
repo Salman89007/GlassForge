@@ -1,10 +1,21 @@
-# GlassForge v2.0.0
+# GlassForge v2.0.1
 
 **Windows 11 to macOS Tahoe Liquid Glass** — written in pure Rust.
 
-GlassForge completely hides the native Windows 11 taskbar across primary and secondary monitors and replaces the Windows desktop chrome with a native, GPU-composited **macOS Tahoe Liquid Glass** environment: a customizable floating Liquid Glass Dock (Bottom / Left / Right, dynamic sizing, wave magnification, and auto-hide), a full-bleed transparent Top Menu Bar with bridged System Tray icons and Quick Controls Control Center, and live DWM Liquid Glass window styling.
+GlassForge completely hides the native Windows 11 taskbar across primary and secondary monitors and replaces the Windows desktop chrome with a native, GPU-composited **macOS Tahoe Liquid Glass** environment: a customizable floating Liquid Glass Dock (Bottom / Left / Right, dynamic sizing, wave magnification, real desktop Magic Lamp Genie minimize/restore animations, and auto-hide), a native Top AppBar Menu Bar with bridged System Tray icons and Quick Controls Control Center, and live DWM Liquid Glass window styling.
 
-## What's New in v2.0.0
+## What's New in v2.0.1
+
+- **Real Desktop Magic Lamp (Genie) & Scale Minimize/Restore Animations**:
+  - Real 60 FPS per-pixel alpha (`UpdateLayeredWindow`) two-phase cubic-bezier **Magic Lamp (Genie)** funnel and **Scale** animations in `tahoe_dock.dll` when minimizing or restoring any Windows 11 app from the Dock or clicking any window's native minimize button (supporting Bottom, Left, and Right Dock positions + automatic Dock peek).
+- **Zero Top Menu Bar Overlap & Zero Bottom Empty Strip**:
+  - `menubar_hook.dll` registers a native Windows Top AppBar (`SHAppBarMessage` `ABE_TOP`) so Windows natively reserves the exact 30px (DPI-scaled) top Menu Bar zone, and `dwm_glass.dll` automatically fits open, maximized, and newly launched apps cleanly below the Menu Bar.
+  - `tahoe_dock.dll` cleanly releases Explorer's 48px bottom taskbar reservation (`ABS_AUTOHIDE` + saved backup restored on exit/`--restore`) and removes any dead bottom strip so every open or maximized app utilizes 100% of the vertical space below the Menu Bar all the way down to the bottom edge.
+- **Upgraded 6-App Interactive Desktop Preview & Strict Design Palette**:
+  - Strict adherence to the GlassForge Design System palette (`#00652C` / `#79DB8D` Tahoe Emerald, `#AC3400` / `#FD6B36` Burnt Amber, `#97344A` Sierra Berry, `#F8F9FA`..`#E1E3E4` Studio Light, `#111415`..`#E1E3E4` Dark Glass) across both the Studio UI and native Direct2D desktop overlays.
+  - Interactive 6-app preview window manager (`Finder`, `Rust Terminal`, `Safari`, `Notes`, `System Settings` with live `Wi-Fi / Bluetooth / Sound / Dock` tabs, and `GlassForge`), clickable Menu Bar icons + Control Center Quick-Settings popover, and upgraded two-phase Magic Lamp preview animation.
+
+## Core Features (v2.0 Series)
 
 - **Complete 5-Screen Studio Workbench**:
   1. **Workbench** — Rust Backend Service live PID/RAM telemetry, DLL Injector with target host process selector (`explorer.exe` / `dwm.exe`), Desktop Modules, 3 Presets, **Single / Multi-Window Live Preview** with interactive **Magic Lamp (Genie) & Scale minimize animations**, **macOS Dock Customization**, and **Theme & Appearance**.
@@ -29,7 +40,7 @@ GlassForge completely hides the native Windows 11 taskbar across primary and sec
 
 ## Quick Start
 
-1. Download `GlassForge-v2.0.0-win64.zip` from [GitHub Releases](https://github.com/Salman89007/GlassForge/releases).
+1. Download `GlassForge-v2.0.1-win64.zip` from [GitHub Releases](https://github.com/Salman89007/GlassForge/releases).
 2. Extract all files (`GlassForge.exe`, `dwm_glass.dll`, `tahoe_dock.dll`, `menubar_hook.dll`) into one folder.
 3. Run **`GlassForge.exe`** and click **Apply Tahoe Glass**.
 

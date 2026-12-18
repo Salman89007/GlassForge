@@ -18,11 +18,11 @@ fn main() {
     res.set_icon(ico_path.to_str().expect("ico path utf8"));
     res.set_manifest_file("../../assets/app.manifest");
     res.set("ProductName", "GlassForge");
-    res.set("ProductVersion", "2.0.0.0");
-    res.set("FileVersion", "2.0.0.0");
+    res.set("ProductVersion", "2.0.1.0");
+    res.set("FileVersion", "2.0.1.0");
     res.set(
         "FileDescription",
-        "GlassForge v2.0 - Windows 11 to macOS Tahoe Liquid Glass",
+        "GlassForge v2.0.1 - Windows 11 to macOS Tahoe Liquid Glass",
     );
     res.set("OriginalFilename", "GlassForge.exe");
     res.set("CompanyName", "Salman89007");

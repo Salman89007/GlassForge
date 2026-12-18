@@ -3,6 +3,7 @@ use std::path::{Path, PathBuf};
 
 use glassforge_common::graphics::extract_hicon_bgra;
 use glassforge_common::taskbar::{get_window_title, is_normal_app_window};
+use glassforge_common::GlassConfig;
 use windows::core::{w, PCWSTR, PWSTR};
 use windows::Win32::Foundation::{BOOL, CloseHandle, HWND, LPARAM, WPARAM};
 use windows::Win32::System::Threading::{
@@ -18,6 +19,8 @@ use windows::Win32::UI::WindowsAndMessaging::{
     GCLP_HICON, GCLP_HICONSM, HICON, ICON_BIG, ICON_SMALL2, SMTO_ABORTIFHUNG, SW_MINIMIZE,
     SW_RESTORE, SW_SHOW, WM_CLOSE, WM_GETICON,
 };
+
+use crate::genie_anim::{animate_minimize_window, animate_restore_window};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum DockItemKind {
@@ -413,16 +416,30 @@ pub fn build_dock_items(cache: &mut IconCache) -> Vec<DockItem> {
     items
 }
 
-pub fn activate_or_launch(item: &DockItem) {
+pub fn activate_or_launch_animated(
+    item: &DockItem,
+    dock_x: i32,
+    dock_y: i32,
+    cfg: GlassConfig,
+) {
     if let Some(raw_hwnd) = item.hwnd {
         let hwnd = HWND(raw_hwnd as *mut _);
         unsafe {
             if IsWindow(hwnd).as_bool() {
+                let animate = (cfg.dock_hook_mask & 0b0010) != 0;
                 if IsIconic(hwnd).as_bool() {
-                    let _ = ShowWindow(hwnd, SW_RESTORE);
-                    let _ = SetForegroundWindow(hwnd);
+                    if animate {
+                        animate_restore_window(hwnd, dock_x, dock_y, cfg);
+                    } else {
+                        let _ = ShowWindow(hwnd, SW_RESTORE);
+                        let _ = SetForegroundWindow(hwnd);
+                    }
                 } else if GetForegroundWindow() == hwnd {
-                    let _ = ShowWindow(hwnd, SW_MINIMIZE);
+                    if animate {
+                        animate_minimize_window(hwnd, dock_x, dock_y, cfg, true);
+                    } else {
+                        let _ = ShowWindow(hwnd, SW_MINIMIZE);
+                    }
                 } else {
                     let _ = SetForegroundWindow(hwnd);
                 }
@@ -438,6 +455,11 @@ pub fn activate_or_launch(item: &DockItem) {
             let _ = ShellExecuteW(None, w!("open"), PCWSTR(wide.as_ptr()), None, None, SW_SHOW);
         }
     }
+}
+
+#[allow(dead_code)]
+pub fn activate_or_launch(item: &DockItem) {
+    activate_or_launch_animated(item, 0, 0, GlassConfig::default());
 }
 
 pub fn close_item_window(item: &DockItem) {

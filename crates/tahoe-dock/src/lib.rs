@@ -2,6 +2,7 @@
 
 mod apps;
 mod dock_window;
+mod genie_anim;
 mod taskbar_hider;
 
 use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};

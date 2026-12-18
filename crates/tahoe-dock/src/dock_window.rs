@@ -1,8 +1,12 @@
+use std::sync::atomic::{AtomicIsize, Ordering};
 use std::sync::OnceLock;
 
 use glassforge_common::dwm::apply_overlay_acrylic;
 use glassforge_common::graphics::{convert_bgra_to_clear_glass, GlassCanvas};
-use glassforge_common::taskbar::get_primary_monitor_info;
+use glassforge_common::taskbar::{
+    compute_tahoe_menubar_height, get_primary_monitor_info, get_window_class_name,
+    is_normal_app_window,
+};
 use glassforge_common::{
     GlassConfig, DOCK_POS_LEFT, DOCK_POS_RIGHT, HOST_ACTION_OPEN_STUDIO, HOST_ACTION_QUIT_APP,
     HOST_ACTION_RESTORE_SHELL, HOST_ACTION_TOGGLE_CLEAR_ICONS,
@@ -24,29 +28,39 @@ use windows::Win32::Graphics::Gdi::{
 };
 use windows::Win32::System::Com::{CoInitializeEx, CoUninitialize, COINIT_APARTMENTTHREADED};
 use windows::Win32::System::LibraryLoader::GetModuleHandleW;
+use windows::Win32::System::Threading::GetCurrentProcessId;
+use windows::Win32::UI::Accessibility::{SetWinEventHook, UnhookWinEvent, HWINEVENTHOOK};
 use windows::Win32::UI::Controls::WM_MOUSELEAVE;
 use windows::Win32::UI::Input::KeyboardAndMouse::{
     TrackMouseEvent, TME_LEAVE, TRACKMOUSEEVENT,
 };
 use windows::Win32::UI::WindowsAndMessaging::{
     AppendMenuW, CreatePopupMenu, CreateWindowExW, DefWindowProcW, DestroyMenu, DestroyWindow,
-    GetClientRect, GetCursorPos, GetWindowLongPtrW, KillTimer, LoadCursorW, PostMessageW,
+    FindWindowW, GetClientRect, GetCursorPos, GetForegroundWindow, GetWindowLongPtrW,
+    GetWindowThreadProcessId, IsIconic, IsWindow, KillTimer, LoadCursorW, PostMessageW,
     PostQuitMessage, RegisterClassW, SetForegroundWindow, SetTimer, SetWindowLongPtrW,
-    SetWindowPos, ShowWindow, TrackPopupMenu, CS_HREDRAW, CS_VREDRAW, GWLP_USERDATA, HWND_TOPMOST,
-    IDC_ARROW, MF_CHECKED, MF_SEPARATOR, MF_STRING, SWP_NOACTIVATE, SW_HIDE, SW_SHOWNOACTIVATE,
-    TPM_BOTTOMALIGN, TPM_LEFTALIGN, TPM_RETURNCMD, WM_APP, WM_DESTROY, WM_LBUTTONDOWN,
-    WM_MOUSEMOVE, WM_PAINT, WM_RBUTTONUP, WM_TIMER, WNDCLASSW, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW,
-    WS_EX_TOPMOST, WS_POPUP,
+    SetWindowPos, ShowWindow, TrackPopupMenu, CS_HREDRAW, CS_VREDRAW, EVENT_SYSTEM_FOREGROUND,
+    EVENT_SYSTEM_MINIMIZESTART, GWLP_USERDATA, HWND_TOPMOST, IDC_ARROW, MF_CHECKED, MF_SEPARATOR,
+    MF_STRING, OBJID_WINDOW, SWP_NOACTIVATE, SW_HIDE, SW_SHOWNOACTIVATE, TPM_BOTTOMALIGN,
+    TPM_LEFTALIGN, TPM_RETURNCMD, WINEVENT_OUTOFCONTEXT, WM_APP, WM_DESTROY, WM_LBUTTONDOWN,
+    WM_MOUSEMOVE, WM_PAINT, WM_RBUTTONUP, WM_TIMER, WNDCLASSW, WS_EX_NOACTIVATE,
+    WS_EX_TOOLWINDOW, WS_EX_TOPMOST, WS_POPUP,
 };
 
 use crate::apps::{
-    activate_or_launch, build_dock_items, close_item_window, DockItem, DockItemKind, IconCache,
+    activate_or_launch_animated, build_dock_items, close_item_window, DockItem, DockItemKind,
+    IconCache,
 };
 use crate::dispatch_host_action;
+use crate::genie_anim::{
+    animate_minimize_window, animate_restore_window, is_self_triggered, record_window_rect,
+};
 
 pub const WM_DOCK_UPDATE: u32 = WM_APP + 20;
 pub const WM_DOCK_STOP: u32 = WM_APP + 21;
 const WM_DOCK_INIT: u32 = WM_APP + 22;
+
+static ACTIVE_DOCK_HWND: AtomicIsize = AtomicIsize::new(0);
 
 const DOCK_CLASS: PCWSTR = w!("GlassForgeDockWnd");
 const TIP_CLASS: PCWSTR = w!("GlassForgeDockTipWnd");
@@ -211,10 +225,11 @@ unsafe extern "system" fn tip_wnd_proc(
                     &st.config,
                     1.2,
                 );
+                // Exact GlassForge Design System text colors (#E1E3E4 dark / #191C1D light)
                 let (r, g, b) = if is_dark {
-                    (0.94, 0.96, 0.97)
+                    (0.882, 0.890, 0.894)
                 } else {
-                    (0.10, 0.11, 0.12)
+                    (0.098, 0.110, 0.114)
                 };
                 if let (Ok(brush), Ok(fmt)) = (
                     canvas.solid_brush(r, g, b, 0.96),
@@ -331,13 +346,64 @@ impl DockState {
         (centers, divider_pos)
     }
 
+    fn slot_screen_center(&self, idx: usize) -> (i32, i32) {
+        let major = if self.is_vertical() {
+            self.dock_h as f32
+        } else {
+            self.dock_w as f32
+        };
+        let (centers, _) = self.slot_centers(major);
+        let pos = centers
+            .get(idx)
+            .copied()
+            .unwrap_or(major * 0.5)
+            .round() as i32;
+        if self.is_vertical() {
+            (self.dock_x + self.dock_w / 2, self.dock_y + pos)
+        } else {
+            (self.dock_x + pos, self.dock_y + self.dock_h / 2)
+        }
+    }
+
+    fn target_screen_center_for_hwnd(&self, target: HWND) -> (i32, i32) {
+        let raw = target.0 as isize;
+        let mut pid = 0u32;
+        unsafe {
+            GetWindowThreadProcessId(target, Some(&mut pid));
+        }
+        if pid == unsafe { GetCurrentProcessId() } {
+            if let Some(idx) = self
+                .items
+                .iter()
+                .position(|it| it.kind == DockItemKind::GlassForgeStudio)
+            {
+                return self.slot_screen_center(idx);
+            }
+        }
+        if let Some(idx) = self.items.iter().position(|it| it.hwnd == Some(raw)) {
+            self.slot_screen_center(idx)
+        } else {
+            (self.dock_x + self.dock_w / 2, self.dock_y + self.dock_h / 2)
+        }
+    }
+
+    fn peek_for_animation(&mut self, hwnd: HWND) {
+        if self.config.dock_autohide != 0 {
+            let dur_ticks = ((self.config.minimize_duration_ms.clamp(240, 800) + 420) / 32).max(18);
+            self.startup_peek_ticks = self.startup_peek_ticks.max(dur_ticks);
+            self.autohide_target_visible = true;
+            self.autohide_progress = 1.0;
+            self.apply_slide_position(hwnd);
+        }
+    }
+
     fn reposition_window(&mut self, hwnd: HWND) {
         let (w, h) = self.compute_dimensions();
         let mon = get_primary_monitor_info();
         let dpi = self.dpi_scale;
         let edge_margin = s(10.0, dpi) as i32;
         let top_bar_offset = if self.config.enable_menubar != 0 {
-            s(30.0, dpi) as i32
+            compute_tahoe_menubar_height(dpi)
         } else {
             0
         };
@@ -386,6 +452,16 @@ impl DockState {
             unsafe {
                 let _ = InvalidateRect(hwnd, None, false);
             }
+        }
+        // Keep active window bounds fresh for global Magic Lamp minimize interception
+        for it in &self.items {
+            if let Some(raw) = it.hwnd {
+                record_window_rect(HWND(raw as *mut _));
+            }
+        }
+        let fg = unsafe { GetForegroundWindow() };
+        if !fg.is_invalid() {
+            record_window_rect(fg);
         }
     }
 
@@ -481,6 +557,78 @@ impl DockState {
     }
 }
 
+fn is_animatable_minimize_window(hwnd: HWND) -> bool {
+    let class = get_window_class_name(hwnd);
+    if matches!(
+        class.as_str(),
+        "GlassForgeDockWnd"
+            | "GlassForgeDockTipWnd"
+            | "GlassForgeMenuBarWnd"
+            | "GlassForgeControlCenterWnd"
+            | "GlassForgeGenieAnimWnd"
+            | "Shell_TrayWnd"
+            | "Shell_SecondaryTrayWnd"
+            | "Progman"
+            | "WorkerW"
+    ) {
+        return false;
+    }
+    let mut pid = 0u32;
+    unsafe {
+        GetWindowThreadProcessId(hwnd, Some(&mut pid));
+        if pid == GetCurrentProcessId() {
+            // Allow GlassForge Studio's main window to enjoy the real Magic Lamp minimize too!
+            return true;
+        }
+    }
+    is_normal_app_window(hwnd, true)
+}
+
+unsafe extern "system" fn dock_win_event_proc(
+    _hook: HWINEVENTHOOK,
+    event: u32,
+    target_hwnd: HWND,
+    id_object: i32,
+    _id_child: i32,
+    _event_thread: u32,
+    _event_time: u32,
+) {
+    if id_object != OBJID_WINDOW.0 || target_hwnd.is_invalid() {
+        return;
+    }
+    if event == EVENT_SYSTEM_FOREGROUND {
+        if is_animatable_minimize_window(target_hwnd) {
+            record_window_rect(target_hwnd);
+        }
+        return;
+    }
+
+    if event == EVENT_SYSTEM_MINIMIZESTART {
+        if is_self_triggered(target_hwnd) || !is_animatable_minimize_window(target_hwnd) {
+            return;
+        }
+        let raw_dock = ACTIVE_DOCK_HWND.load(Ordering::Relaxed);
+        if raw_dock == 0 {
+            return;
+        }
+        let dock_hwnd = HWND(raw_dock as *mut _);
+        if !IsWindow(dock_hwnd).as_bool() {
+            return;
+        }
+        let ptr = GetWindowLongPtrW(dock_hwnd, GWLP_USERDATA) as *mut DockState;
+        if ptr.is_null() {
+            return;
+        }
+        let st = &mut *ptr;
+        if (st.config.dock_hook_mask & 0b0010) == 0 {
+            return;
+        }
+        st.peek_for_animation(dock_hwnd);
+        let (tx, ty) = st.target_screen_center_for_hwnd(target_hwnd);
+        animate_minimize_window(target_hwnd, tx, ty, st.config, false);
+    }
+}
+
 pub fn run_dock_loop(initial_config: GlassConfig, hwnd_tx: std::sync::mpsc::Sender<isize>) {
     unsafe {
         let _ = CoInitializeEx(None, COINIT_APARTMENTTHREADED);
@@ -549,6 +697,29 @@ pub fn run_dock_loop(initial_config: GlassConfig, hwnd_tx: std::sync::mpsc::Send
 
         let raw_ptr = Box::into_raw(boxed);
         SetWindowLongPtrW(hwnd, GWLP_USERDATA, raw_ptr as isize);
+        ACTIVE_DOCK_HWND.store(hwnd.0 as isize, Ordering::SeqCst);
+
+        // Install global WinEventHook on the Dock UI thread for real Magic Lamp minimize
+        // interception whenever ANY Windows 11 app (or GlassForge Studio) minimizes!
+        let hook_flags = WINEVENT_OUTOFCONTEXT;
+        let h_fg = SetWinEventHook(
+            EVENT_SYSTEM_FOREGROUND,
+            EVENT_SYSTEM_FOREGROUND,
+            None,
+            Some(dock_win_event_proc),
+            0,
+            0,
+            hook_flags,
+        );
+        let h_min = SetWinEventHook(
+            EVENT_SYSTEM_MINIMIZESTART,
+            EVENT_SYSTEM_MINIMIZESTART,
+            None,
+            Some(dock_win_event_proc),
+            0,
+            0,
+            hook_flags,
+        );
 
         let _ = hwnd_tx.send(hwnd.0 as isize);
         let _ = PostMessageW(hwnd, WM_DOCK_INIT, WPARAM(0), LPARAM(0));
@@ -560,6 +731,14 @@ pub fn run_dock_loop(initial_config: GlassConfig, hwnd_tx: std::sync::mpsc::Send
             let _ = windows::Win32::UI::WindowsAndMessaging::TranslateMessage(&msg);
             windows::Win32::UI::WindowsAndMessaging::DispatchMessageW(&msg);
         }
+
+        if !h_fg.is_invalid() {
+            let _ = UnhookWinEvent(h_fg);
+        }
+        if !h_min.is_invalid() {
+            let _ = UnhookWinEvent(h_min);
+        }
+        ACTIVE_DOCK_HWND.store(0, Ordering::SeqCst);
 
         SetWindowLongPtrW(hwnd, GWLP_USERDATA, 0);
         drop(Box::from_raw(raw_ptr));
@@ -1037,11 +1216,14 @@ fn show_dock_context_menu(
 
         match cmd {
             1 => {
-                if let Some(item) = idx.and_then(|i| st.items.get(i)) {
-                    if item.kind == DockItemKind::GlassForgeStudio {
-                        dispatch_host_action(HOST_ACTION_OPEN_STUDIO, 0);
-                    } else {
-                        activate_or_launch(item);
+                if let Some(i) = idx {
+                    if let Some(item) = st.items.get(i) {
+                        if item.kind == DockItemKind::GlassForgeStudio {
+                            dispatch_host_action(HOST_ACTION_OPEN_STUDIO, 0);
+                        } else {
+                            let (tx, ty) = st.slot_screen_center(i);
+                            activate_or_launch_animated(item, tx, ty, st.config);
+                        }
                     }
                 }
             }
@@ -1089,6 +1271,11 @@ unsafe extern "system" fn dock_wnd_proc(
     match msg {
         WM_DOCK_INIT => {
             st.items = build_dock_items(&mut st.icon_cache);
+            for it in &st.items {
+                if let Some(raw) = it.hwnd {
+                    record_window_rect(HWND(raw as *mut _));
+                }
+            }
             st.scales = vec![1.0f32; st.items.len()];
             st.reposition_window(hwnd);
             st.autohide_target_visible = true;
@@ -1223,11 +1410,29 @@ unsafe extern "system" fn dock_wnd_proc(
             let my = ((lparam.0 >> 16) & 0xFFFF) as i16 as f32;
             let axis = if st.is_vertical() { my } else { mx };
             if let Some(idx) = find_hovered_slot(st, axis) {
-                if let Some(item) = st.items.get(idx) {
+                let (tx, ty) = st.slot_screen_center(idx);
+                let cfg = st.config;
+                if let Some(item) = st.items.get(idx).cloned() {
                     if item.kind == DockItemKind::GlassForgeStudio {
-                        dispatch_host_action(HOST_ACTION_OPEN_STUDIO, 0);
+                        let studio = FindWindowW(
+                            None,
+                            w!("GlassForge — Windows 11 to macOS Tahoe Liquid Glass"),
+                        )
+                        .ok()
+                        .filter(|h| !h.is_invalid() && IsWindow(*h).as_bool());
+                        if let Some(sh) = studio {
+                            if IsIconic(sh).as_bool() && (cfg.dock_hook_mask & 0b0010) != 0 {
+                                st.peek_for_animation(hwnd);
+                                animate_restore_window(sh, tx, ty, cfg);
+                            } else {
+                                dispatch_host_action(HOST_ACTION_OPEN_STUDIO, 0);
+                            }
+                        } else {
+                            dispatch_host_action(HOST_ACTION_OPEN_STUDIO, 0);
+                        }
                     } else {
-                        activate_or_launch(item);
+                        st.peek_for_animation(hwnd);
+                        activate_or_launch_animated(&item, tx, ty, cfg);
                     }
                 }
             }

@@ -36,8 +36,6 @@ pub const STUDIO_JS: &str = r##"
     menubarHookMask: 15,
     resolution: '1920×1080',
     multiWindow: true,
-    windowMinimized: false,
-    terminalMinimized: false,
     maximizedWindow: null,
     activeView: 'workbench'
   };
@@ -48,11 +46,12 @@ pub const STUDIO_JS: &str = r##"
     midnight: { label: 'Midnight Glass', rgb: '17, 20, 21', dark: true, blur: 24, opacity: 74 }
   };
 
-  var accentHex = {
-    emerald: '#00652C',
-    amber: '#AC3400',
-    berry: '#97344A',
-    graphite: '#2E3132'
+  // Canonical GlassForge Design System accent pairs (light + dark luminous counterparts)
+  var accentMap = {
+    emerald: { light: '#00652C', dark: '#79DB8D' },
+    amber: { light: '#AC3400', dark: '#FFB59D' },
+    berry: { light: '#97344A', dark: '#FFB2BD' },
+    graphite: { light: '#2E3132', dark: '#BECABC' }
   };
 
   var trayBits = {
@@ -62,6 +61,75 @@ pub const STUDIO_JS: &str = r##"
     shield: 8,
     cloud: 16,
     bluetooth: 32
+  };
+
+  var appRegistry = {
+    finder: {
+      winEl: document.getElementById('preview-window'),
+      dockEl: document.getElementById('dock-icon-finder'),
+      dotEl: document.getElementById('dock-dot-finder'),
+      closeBtn: document.getElementById('btn-preview-close'),
+      minBtn: document.getElementById('btn-preview-minimize'),
+      maxBtn: document.getElementById('btn-preview-maximize'),
+      open: true,
+      minimized: false,
+      animating: false
+    },
+    terminal: {
+      winEl: document.getElementById('preview-window-terminal'),
+      dockEl: document.getElementById('dock-icon-terminal'),
+      dotEl: document.getElementById('dock-dot-terminal'),
+      closeBtn: document.getElementById('btn-preview-close-terminal'),
+      minBtn: document.getElementById('btn-preview-minimize-terminal'),
+      maxBtn: document.getElementById('btn-preview-maximize-terminal'),
+      open: true,
+      minimized: false,
+      animating: false
+    },
+    safari: {
+      winEl: document.getElementById('preview-window-safari'),
+      dockEl: document.getElementById('dock-icon-safari'),
+      dotEl: document.getElementById('dock-dot-safari'),
+      closeBtn: document.getElementById('btn-preview-close-safari'),
+      minBtn: document.getElementById('btn-preview-minimize-safari'),
+      maxBtn: document.getElementById('btn-preview-maximize-safari'),
+      open: false,
+      minimized: false,
+      animating: false
+    },
+    notes: {
+      winEl: document.getElementById('preview-window-notes'),
+      dockEl: document.getElementById('dock-icon-notes'),
+      dotEl: document.getElementById('dock-dot-notes'),
+      closeBtn: document.getElementById('btn-preview-close-notes'),
+      minBtn: document.getElementById('btn-preview-minimize-notes'),
+      maxBtn: document.getElementById('btn-preview-maximize-notes'),
+      open: false,
+      minimized: false,
+      animating: false
+    },
+    settings: {
+      winEl: document.getElementById('preview-window-settings'),
+      dockEl: document.getElementById('dock-icon-settings'),
+      dotEl: document.getElementById('dock-dot-settings'),
+      closeBtn: document.getElementById('btn-preview-close-settings'),
+      minBtn: document.getElementById('btn-preview-minimize-settings'),
+      maxBtn: document.getElementById('btn-preview-maximize-settings'),
+      open: false,
+      minimized: false,
+      animating: false
+    },
+    glassforge: {
+      winEl: document.getElementById('preview-window-glassforge'),
+      dockEl: document.getElementById('dock-icon-glassforge'),
+      dotEl: document.getElementById('dock-dot-glassforge'),
+      closeBtn: document.getElementById('btn-preview-close-glassforge'),
+      minBtn: document.getElementById('btn-preview-minimize-glassforge'),
+      maxBtn: document.getElementById('btn-preview-maximize-glassforge'),
+      open: false,
+      minimized: false,
+      animating: false
+    }
   };
 
   function postIpc(msg) {
@@ -154,6 +222,55 @@ pub const STUDIO_JS: &str = r##"
     });
   }
 
+  function hiddenDockTx() {
+    if (state.dockPos === 'left') return 'translateX(-76%)';
+    if (state.dockPos === 'right') return 'translateX(76%)';
+    return 'translateY(76%)';
+  }
+
+  function syncAppDotsAndLayout() {
+    var pCC = document.getElementById('preview-control-center');
+    Object.keys(appRegistry).forEach(function (key) {
+      var app = appRegistry[key];
+      if (!app || !app.winEl) return;
+      if (app.dotEl) {
+        if (app.open) app.dotEl.classList.remove('off');
+        else app.dotEl.classList.add('off');
+      }
+      if (state.maximizedWindow === key) {
+        app.winEl.classList.add('win-maximized');
+      } else {
+        app.winEl.classList.remove('win-maximized');
+      }
+      if (state.maximizedWindow) {
+        if (state.maximizedWindow === key && app.open && !app.minimized) {
+          app.winEl.classList.remove('hidden');
+        } else {
+          app.winEl.classList.add('hidden');
+        }
+      } else {
+        if (app.open && !app.minimized) {
+          app.winEl.classList.remove('hidden');
+        } else {
+          app.winEl.classList.add('hidden');
+        }
+      }
+    });
+    if (pCC) {
+      if (!state.multiWindow && !state.maximizedWindow) {
+        pCC.classList.remove('hidden');
+      } else {
+        pCC.classList.add('hidden');
+      }
+    }
+    var btnS = document.getElementById('btn-mode-single');
+    var btnM = document.getElementById('btn-mode-multi');
+    if (btnS && btnM) {
+      if (state.multiWindow) { btnM.classList.add('active'); btnS.classList.remove('active'); }
+      else { btnS.classList.add('active'); btnM.classList.remove('active'); }
+    }
+  }
+
   function syncPreviewAndControls() {
     var cfg = presetConfigs[state.preset] || presetConfigs.clear;
     var isDark = state.themeMode === 'dark' || (state.themeMode === 'auto' && cfg.dark);
@@ -163,35 +280,49 @@ pub const STUDIO_JS: &str = r##"
     var bg = 'rgba(' + rgb + ', ' + alpha + ')';
     var blurCss = state.windows ? 'blur(' + state.blur + 'px)' : 'none';
 
-    document.documentElement.style.setProperty('--accent', accentHex[state.accent] || '#00652C');
+    var accPair = accentMap[state.accent] || accentMap.emerald;
+    document.documentElement.style.setProperty('--accent', accPair.light);
+    document.documentElement.style.setProperty('--accent-dark', accPair.dark);
 
-    // Workbench desktop preview windows
-    var pWin = document.getElementById('preview-window');
-    var pTerm = document.getElementById('preview-window-terminal');
+    // Sync all 6 preview app windows + Control Center + Menu Bar popover
     var pCC = document.getElementById('preview-control-center');
+    var pPop = document.getElementById('menubar-cc-popover');
     var pDock = document.getElementById('preview-dock');
     var pDockWrap = document.getElementById('preview-dock-wrapper');
     var pDockSep = document.getElementById('preview-dock-separator');
     var pMenubar = document.getElementById('preview-menubar');
 
-    [pWin, pTerm, pCC].forEach(function (el) {
+    document.querySelectorAll('.tahoe-app-window').forEach(function (win) {
+      win.style.background = bg;
+      win.style.backdropFilter = blurCss;
+      win.style.webkitBackdropFilter = blurCss;
+      win.style.borderRadius = state.radius + 'px';
+      if (isDark) { win.classList.add('tahoe-glass-dark'); win.classList.remove('tahoe-glass-surface'); }
+      else { win.classList.add('tahoe-glass-surface'); win.classList.remove('tahoe-glass-dark'); }
+      // Preserve opacity during animation
+      var key = Object.keys(appRegistry).find(function (k) { return appRegistry[k].winEl === win; });
+      if (!key || (!appRegistry[key].animating && !appRegistry[key].minimized)) {
+        win.style.opacity = state.windows ? '1' : '0.35';
+      }
+    });
+
+    [pCC, pPop].forEach(function (el) {
       if (!el) return;
-      el.style.background = bg;
-      el.style.backdropFilter = blurCss;
-      el.style.webkitBackdropFilter = blurCss;
-      el.style.borderRadius = state.radius + 'px';
+      el.style.backdropFilter = 'blur(' + state.blur + 'px)';
+      el.style.webkitBackdropFilter = 'blur(' + state.blur + 'px)';
+      if (el === pCC) {
+        el.style.background = bg;
+        el.style.borderRadius = state.radius + 'px';
+      } else {
+        el.style.background = isDark ? 'rgba(17, 20, 21, 0.88)' : (state.preset === 'tinted' ? 'rgba(218, 230, 215, 0.88)' : 'rgba(248, 249, 250, 0.88)');
+      }
       if (isDark) { el.classList.add('tahoe-glass-dark'); el.classList.remove('tahoe-glass-surface'); }
       else { el.classList.add('tahoe-glass-surface'); el.classList.remove('tahoe-glass-dark'); }
     });
-    if (pWin && !state.windowMinimized) pWin.style.opacity = state.windows ? '1' : '0.35';
-    if (pTerm && !state.terminalMinimized) pTerm.style.opacity = state.windows ? '1' : '0.35';
 
-    if (pMenubar) pMenubar.style.opacity = state.menubar ? '1' : '0';
-
-    function getDockHiddenTransform() {
-      if (state.dockPos === 'left') return 'translateX(-76%)';
-      if (state.dockPos === 'right') return 'translateX(76%)';
-      return 'translateY(76%)';
+    if (pMenubar) {
+      pMenubar.style.opacity = state.menubar ? '1' : '0';
+      pMenubar.style.pointerEvents = state.menubar ? 'auto' : 'none';
     }
 
     if (pDock && pDockWrap && pDockSep) {
@@ -203,11 +334,11 @@ pub const STUDIO_JS: &str = r##"
 
       if (!state.dock) {
         pDock.style.opacity = '0';
-        pDock.style.transform = getDockHiddenTransform();
+        pDock.style.transform = hiddenDockTx();
         pDock.style.pointerEvents = 'none';
       } else if (state.autohide && !pDockWrap.matches(':hover')) {
         pDock.style.opacity = '0.14';
-        pDock.style.transform = getDockHiddenTransform();
+        pDock.style.transform = hiddenDockTx();
         pDock.style.pointerEvents = 'auto';
       } else {
         pDock.style.opacity = '1';
@@ -224,7 +355,8 @@ pub const STUDIO_JS: &str = r##"
         pDock.classList.add('vertical');
         pDockSep.className = 'dock-sep-h';
       } else {
-        pDockWrap.className = 'dock-wrap-bottom';
+        // Float over bottom edge whenever auto-hide is ON or dock is OFF -> ZERO empty bottom strip!
+        pDockWrap.className = (state.autohide || !state.dock) ? 'dock-wrap-bottom-float' : 'dock-wrap-bottom';
         pDock.classList.remove('vertical');
         pDockSep.className = 'dock-sep-v';
       }
@@ -237,34 +369,7 @@ pub const STUDIO_JS: &str = r##"
       else ic.classList.remove('clear-style');
     });
 
-    // Multi vs Single preview mode + Maximize state
-    if (state.maximizedWindow === 'finder') {
-      pWin.classList.remove('hidden');
-      pWin.classList.add('col-span-full');
-      pTerm.classList.remove('col-span-full');
-      pTerm.classList.add('hidden');
-      pCC.classList.add('hidden');
-    } else if (state.maximizedWindow === 'terminal') {
-      pTerm.classList.remove('hidden');
-      pTerm.classList.add('col-span-full');
-      pWin.classList.remove('col-span-full');
-      pWin.classList.add('hidden');
-      pCC.classList.add('hidden');
-    } else {
-      pWin.classList.remove('hidden', 'col-span-full');
-      pTerm.classList.remove('col-span-full');
-      if (state.multiWindow) {
-        pTerm.classList.remove('hidden');
-        pCC.classList.add('hidden');
-        document.getElementById('btn-mode-multi').classList.add('active');
-        document.getElementById('btn-mode-single').classList.remove('active');
-      } else {
-        pTerm.classList.add('hidden');
-        pCC.classList.remove('hidden');
-        document.getElementById('btn-mode-single').classList.add('active');
-        document.getElementById('btn-mode-multi').classList.remove('active');
-      }
-    }
+    syncAppDotsAndLayout();
 
     // Sliders & readouts (Workbench + Details + Tray)
     document.getElementById('slider-blur').value = state.blur;
@@ -469,7 +574,6 @@ pub const STUDIO_JS: &str = r##"
         }
         hashes.push(d.name + ': ' + d.sha256_short);
 
-        // Update each detail page metrics
         var pfx = d.id;
         var badge = document.getElementById(pfx + '-status-badge');
         var stText = document.getElementById(pfx + '-status-text');
@@ -533,7 +637,6 @@ pub const STUDIO_JS: &str = r##"
         masterText.textContent = t.verified_count + '/' + t.total_count + ' DLLs Verified · ' + t.total_latency_ms.toFixed(1) + ' ms';
       }
 
-      // Sync real IPC Event Stream to all 3 detail views
       var logs = t.ipc_logs || [];
       ['dwm-ipc-log', 'dock-ipc-log', 'menubar-ipc-log'].forEach(function (logId) {
         var ul = document.getElementById(logId);
@@ -717,39 +820,71 @@ pub const STUDIO_JS: &str = r##"
   if (btnTraceDock) btnTraceDock.addEventListener('click', function () {
     postIpc({ cmd: 'capture_trace', target: 'dock' });
     window.__glassforgeNav('workbench');
-    setTimeout(function () { document.getElementById('btn-test-minimize').click(); }, 120);
+    setTimeout(function () { document.getElementById('btn-test-minimize').click(); }, 140);
   });
 
-  // Preview Mode + Dock Wave Hover + Sliding Auto-Hide + Maximize + Magic Lamp / Scale Minimize
-  document.getElementById('btn-mode-single').addEventListener('click', function () { state.maximizedWindow = null; state.multiWindow = false; syncPreviewAndControls(); });
-  document.getElementById('btn-mode-multi').addEventListener('click', function () { state.maximizedWindow = null; state.multiWindow = true; syncPreviewAndControls(); });
+  // --- Preview Window Mode (Single vs Multi-Window) ---
+  function setPreviewMode(isMulti) {
+    state.multiWindow = isMulti;
+    state.maximizedWindow = null;
+    if (isMulti) {
+      appRegistry.finder.open = true;
+      appRegistry.finder.minimized = false;
+      appRegistry.terminal.open = true;
+      appRegistry.terminal.minimized = false;
+    } else {
+      Object.keys(appRegistry).forEach(function (k) {
+        if (k !== 'finder') {
+          appRegistry[k].open = false;
+          appRegistry[k].minimized = false;
+        }
+      });
+      appRegistry.finder.open = true;
+      appRegistry.finder.minimized = false;
+    }
+    syncAppDotsAndLayout();
+  }
+  document.getElementById('btn-mode-single').addEventListener('click', function () { setPreviewMode(false); });
+  document.getElementById('btn-mode-multi').addEventListener('click', function () { setPreviewMode(true); });
 
+  // --- Dock Hover Wave Magnification + Auto-Hide ---
   var dockIcons = Array.prototype.slice.call(document.querySelectorAll('.classic-dock-icon'));
   var previewDock = document.getElementById('preview-dock');
   var previewDockWrap = document.getElementById('preview-dock-wrapper');
-  function hiddenDockTx() {
-    if (state.dockPos === 'left') return 'translateX(-76%)';
-    if (state.dockPos === 'right') return 'translateX(76%)';
-    return 'translateY(76%)';
-  }
+
   dockIcons.forEach(function (icon, idx) {
     icon.addEventListener('mouseenter', function () {
       if (!state.magnify) return;
       var peak = state.waveScale / 100;
       var mid = 1 + (peak - 1) * 0.46;
       var far = 1 + (peak - 1) * 0.16;
-      var axis = state.dockPos === 'bottom' ? 'translateY(-8px)' : (state.dockPos === 'left' ? 'translateX(6px)' : 'translateX(-6px)');
+      var lift0 = state.dockPos === 'bottom' ? 'translateY(-10px)' : (state.dockPos === 'left' ? 'translateX(8px)' : 'translateX(-8px)');
+      var lift1 = state.dockPos === 'bottom' ? 'translateY(-4px)' : (state.dockPos === 'left' ? 'translateX(3px)' : 'translateX(-3px)');
       dockIcons.forEach(function (other, j) {
         var dist = Math.abs(idx - j);
-        if (dist === 0) other.style.transform = 'scale(' + peak.toFixed(2) + ') ' + axis;
-        else if (dist === 1) other.style.transform = 'scale(' + mid.toFixed(2) + ')';
-        else if (dist === 2) other.style.transform = 'scale(' + far.toFixed(2) + ')';
-        else other.style.transform = 'scale(1)';
+        if (dist === 0) {
+          other.style.transform = 'scale(' + peak.toFixed(2) + ') ' + lift0;
+          other.style.zIndex = '20';
+          other.style.boxShadow = '0 10px 20px -4px rgba(17, 20, 21, 0.38)';
+        } else if (dist === 1) {
+          other.style.transform = 'scale(' + mid.toFixed(2) + ') ' + lift1;
+          other.style.zIndex = '10';
+          other.style.boxShadow = '';
+        } else if (dist === 2) {
+          other.style.transform = 'scale(' + far.toFixed(2) + ')';
+          other.style.zIndex = '5';
+          other.style.boxShadow = '';
+        } else {
+          other.style.transform = 'scale(1)';
+          other.style.zIndex = '';
+          other.style.boxShadow = '';
+        }
       });
     });
   });
+
   previewDockWrap.addEventListener('mouseleave', function () {
-    dockIcons.forEach(function (o) { o.style.transform = 'scale(1)'; });
+    dockIcons.forEach(function (o) { o.style.transform = 'scale(1)'; o.style.zIndex = ''; o.style.boxShadow = ''; });
     if (state.dock && state.autohide) {
       previewDock.style.opacity = '0.14';
       previewDock.style.transform = hiddenDockTx();
@@ -762,106 +897,315 @@ pub const STUDIO_JS: &str = r##"
     }
   });
 
+  // --- Upgraded Two-Phase Magic Lamp (Genie) & Scale Preview Animation ---
+  var dockPeekTimer = null;
   function peekDockForMinimize() {
     if (state.dock && state.autohide) {
+      if (dockPeekTimer) clearTimeout(dockPeekTimer);
+      previewDock.style.transition = 'none';
       previewDock.style.opacity = '1';
       previewDock.style.transform = 'translate(0, 0)';
-      setTimeout(function () {
+      void previewDock.offsetHeight; // Force synchronous reflow before measuring target rect!
+      previewDock.style.transition = '';
+      dockPeekTimer = setTimeout(function () {
         if (state.dock && state.autohide && !previewDockWrap.matches(':hover')) {
           previewDock.style.opacity = '0.14';
           previewDock.style.transform = hiddenDockTx();
         }
-      }, state.minimizeDuration + 320);
+      }, state.minimizeDuration + 340);
     }
   }
 
-  var animating = { windowMinimized: false, terminalMinimized: false };
-  function easeCurve(p) {
+  function applyCurveEasing(p) {
     if (state.minimizeEasing === 'quartic') return p < 0.5 ? 8 * p * p * p * p : 1 - Math.pow(-2 * p + 2, 4) / 2;
     if (state.minimizeEasing === 'snappy') return 1 - Math.pow(1 - p, 3);
     return p * p * (3 - 2 * p);
   }
 
-  function animateMinimize(winEl, dockEl, stateKey, syncBtn) {
-    if (animating[stateKey]) return;
-    animating[stateKey] = true;
-    var toMin = !state[stateKey];
-    var wr = winEl.getBoundingClientRect();
-    var dr = dockEl.getBoundingClientRect();
-    var dx = (dr.left + dr.width / 2) - (wr.left + wr.width / 2);
-    var dy = (dr.top + dr.height / 2) - (wr.top + wr.height / 2);
-    var txPct = Math.max(5, Math.min(95, ((dr.left + dr.width / 2) - wr.left) / Math.max(1, wr.width) * 100));
-    var dur = state.minimizeEffect === 'magic-lamp' ? state.minimizeDuration : Math.round(state.minimizeDuration * 0.65);
-    var start = null;
+  var btnTestMinimizeLabel = document.getElementById('btn-test-minimize-label');
+
+  function animateWindowMinimize(appKey, forceMinimize) {
+    var app = appRegistry[appKey];
+    if (!app || app.animating) return;
+    var toMin = typeof forceMinimize === 'boolean' ? forceMinimize : !app.minimized;
+    if (toMin === app.minimized && !toMin && !app.winEl.classList.contains('hidden')) return;
+
+    app.animating = true;
+    var winEl = app.winEl;
+    var dockEl = app.dockEl;
+
+    // Reveal Dock synchronously before measuring coordinates
+    peekDockForMinimize();
+
+    if (!toMin) {
+      app.minimized = false;
+      winEl.classList.remove('hidden');
+      winEl.style.visibility = 'visible';
+      winEl.style.clipPath = 'none';
+      winEl.style.transform = 'none';
+      void winEl.offsetHeight;
+    }
+
+    var winRect = winEl.getBoundingClientRect();
+    var dockRect = dockEl.getBoundingClientRect();
+    var dockCenterX = dockRect.left + dockRect.width / 2;
+    var dockCenterY = dockRect.top + dockRect.height / 2;
+    var targetXPercent = Math.max(6, Math.min(94, ((dockCenterX - winRect.left) / Math.max(1, winRect.width)) * 100));
+    var anchorX = winRect.left + winRect.width * (targetXPercent / 100);
+    var targetDx = dockCenterX - anchorX;
+    var targetDy = dockCenterY - winRect.bottom;
+    var duration = state.minimizeEffect === 'magic-lamp' ? state.minimizeDuration : Math.round(state.minimizeDuration * 0.65);
+    var startTime = null;
+
     winEl.style.transition = 'none';
+    winEl.style.willChange = 'transform, clip-path, opacity';
+    winEl.style.transformOrigin = targetXPercent.toFixed(1) + '% 100%';
     winEl.style.visibility = 'visible';
 
     function step(ts) {
-      if (!start) start = ts;
-      var raw = Math.min(1, (ts - start) / dur);
+      if (!startTime) startTime = ts;
+      var raw = Math.min(1, (ts - startTime) / duration);
       var p = toMin ? raw : 1 - raw;
-      var e = easeCurve(p);
+      var ease = applyCurveEasing(p);
 
       if (state.minimizeEffect === 'magic-lamp') {
-        var leftPts = [], rightPts = [], steps = 10;
+        var pinchPhase = Math.min(1, ease / 0.45);
+        var slidePhase = Math.max(0, (ease - 0.15) / 0.85);
+        var slideEase = slidePhase * slidePhase * (3 - 2 * slidePhase);
+        var leftPts = [];
+        var rightPts = [];
+        var steps = 12;
+        var neckHalf = 3.5;
         for (var i = 0; i <= steps; i++) {
-          var yn = i / steps;
-          var curve = yn * yn * (3 - 2 * yn);
-          var sq = e * (0.15 + 0.85 * curve);
-          var lx = (txPct - 4) * sq;
-          var rx = 100 - (100 - (txPct + 4)) * sq;
-          var yp = (yn * 100).toFixed(1);
-          leftPts.push(lx.toFixed(1) + '% ' + yp + '%');
-          rightPts.unshift(rx.toFixed(1) + '% ' + yp + '%');
+          var yNorm = i / steps;
+          var curve = yNorm * yNorm * (3 - 2 * yNorm);
+          var squeeze = pinchPhase * (0.12 + 0.88 * curve);
+          var leftX = (targetXPercent - neckHalf) * squeeze;
+          var rightX = 100 - (100 - (targetXPercent + neckHalf)) * squeeze;
+          var yPct = (yNorm * 100).toFixed(1);
+          leftPts.push(leftX.toFixed(1) + '% ' + yPct + '%');
+          rightPts.unshift(rightX.toFixed(1) + '% ' + yPct + '%');
         }
         winEl.style.clipPath = 'polygon(' + leftPts.concat(rightPts).join(', ') + ')';
-        winEl.style.transform = 'translate(' + (dx * e * 0.45).toFixed(1) + 'px,' + (dy * e * 0.82).toFixed(1) + 'px) scaleY(' + (1 - 0.82 * e).toFixed(3) + ')';
-        winEl.style.opacity = String((1 - 0.75 * e * e).toFixed(2));
+        var tx = targetDx * slideEase;
+        var ty = targetDy * slideEase;
+        var sy = 1 - 0.88 * slideEase;
+        var sx = 1 - 0.55 * slideEase;
+        winEl.style.transform = 'translate(' + tx.toFixed(1) + 'px, ' + ty.toFixed(1) + 'px) scale(' + sx.toFixed(3) + ', ' + sy.toFixed(3) + ')';
+        winEl.style.opacity = String((1 - 0.85 * slideEase * slideEase).toFixed(2));
       } else {
-        var sc = 1 - 0.88 * e;
+        var s = 1 - 0.88 * ease;
+        var centerDx = dockCenterX - (winRect.left + winRect.width / 2);
+        var centerDy = dockCenterY - (winRect.top + winRect.height / 2);
+        winEl.style.transformOrigin = '50% 50%';
         winEl.style.clipPath = 'none';
-        winEl.style.transform = 'translate(' + (dx * e).toFixed(1) + 'px,' + (dy * e).toFixed(1) + 'px) scale(' + sc.toFixed(3) + ')';
-        winEl.style.opacity = String((1 - e).toFixed(2));
+        winEl.style.transform = 'translate(' + (centerDx * ease).toFixed(1) + 'px, ' + (centerDy * ease).toFixed(1) + 'px) scale(' + s.toFixed(3) + ')';
+        winEl.style.opacity = String((1 - ease).toFixed(2));
       }
 
       if (raw < 1) {
         requestAnimationFrame(step);
       } else {
-        state[stateKey] = toMin;
-        animating[stateKey] = false;
+        app.minimized = toMin;
+        app.animating = false;
         winEl.style.transition = '';
+        winEl.style.willChange = '';
+        winEl.style.transformOrigin = '';
         if (toMin) {
           winEl.style.visibility = 'hidden';
-          if (syncBtn) document.getElementById('btn-test-minimize-label').textContent = 'Restore';
+          winEl.style.clipPath = 'none';
+          winEl.style.transform = 'none';
+          if (state.maximizedWindow === appKey) state.maximizedWindow = null;
+          syncAppDotsAndLayout();
+          if (appKey === 'finder' && btnTestMinimizeLabel) btnTestMinimizeLabel.textContent = 'Restore';
+          dockEl.style.transform = 'translateY(-5px) scale(1.14)';
+          setTimeout(function () { dockEl.style.transform = ''; }, 180);
         } else {
           winEl.style.clipPath = 'none';
           winEl.style.transform = 'none';
           winEl.style.opacity = state.windows ? '1' : '0.35';
-          if (syncBtn) document.getElementById('btn-test-minimize-label').textContent = 'Minimize';
+          syncAppDotsAndLayout();
+          if (appKey === 'finder' && btnTestMinimizeLabel) btnTestMinimizeLabel.textContent = 'Minimize';
         }
       }
     }
     requestAnimationFrame(step);
   }
 
-  var pWin = document.getElementById('preview-window');
-  var pTerm = document.getElementById('preview-window-terminal');
-  var dFinder = document.getElementById('dock-icon-finder');
-  var dTerm = document.getElementById('dock-icon-terminal');
-  document.getElementById('btn-preview-minimize').addEventListener('click', function () { peekDockForMinimize(); animateMinimize(pWin, dFinder, 'windowMinimized', true); });
-  dFinder.addEventListener('click', function () { animateMinimize(pWin, dFinder, 'windowMinimized', true); });
-  document.getElementById('btn-test-minimize').addEventListener('click', function () { peekDockForMinimize(); animateMinimize(pWin, dFinder, 'windowMinimized', true); });
-  document.getElementById('btn-preview-minimize-terminal').addEventListener('click', function () { if (state.multiWindow) { peekDockForMinimize(); animateMinimize(pTerm, dTerm, 'terminalMinimized', false); } });
-  dTerm.addEventListener('click', function () { if (!state.multiWindow) { state.multiWindow = true; syncPreviewAndControls(); } animateMinimize(pTerm, dTerm, 'terminalMinimized', false); });
-  document.getElementById('btn-preview-maximize').addEventListener('click', function () {
-    state.maximizedWindow = (state.maximizedWindow === 'finder') ? null : 'finder';
-    syncPreviewAndControls();
-  });
-  document.getElementById('btn-preview-maximize-terminal').addEventListener('click', function () {
-    state.maximizedWindow = (state.maximizedWindow === 'terminal') ? null : 'terminal';
-    syncPreviewAndControls();
+  function closeAppWindow(appKey) {
+    var app = appRegistry[appKey];
+    if (!app) return;
+    app.open = false;
+    app.minimized = false;
+    app.animating = false;
+    app.winEl.style.clipPath = 'none';
+    app.winEl.style.transform = 'none';
+    app.winEl.style.visibility = '';
+    if (state.maximizedWindow === appKey) state.maximizedWindow = null;
+    if (appKey === 'finder' && btnTestMinimizeLabel) btnTestMinimizeLabel.textContent = 'Minimize';
+    syncAppDotsAndLayout();
+  }
+
+  function openOrToggleAppFromDock(appKey) {
+    var app = appRegistry[appKey];
+    if (!app) return;
+    if (!app.open) {
+      app.open = true;
+      app.minimized = false;
+      state.maximizedWindow = null;
+      app.winEl.style.clipPath = 'none';
+      app.winEl.style.transform = 'none';
+      app.winEl.style.visibility = 'visible';
+      app.winEl.style.opacity = state.windows ? '1' : '0.35';
+      state.multiWindow = true;
+      syncAppDotsAndLayout();
+      if (appKey === 'finder' && btnTestMinimizeLabel) btnTestMinimizeLabel.textContent = 'Minimize';
+    } else if (app.minimized) {
+      state.maximizedWindow = null;
+      animateWindowMinimize(appKey, false);
+    } else {
+      animateWindowMinimize(appKey, true);
+    }
+  }
+
+  function toggleWindowMaximize(appKey) {
+    state.maximizedWindow = (state.maximizedWindow === appKey) ? null : appKey;
+    syncAppDotsAndLayout();
+  }
+
+  Object.keys(appRegistry).forEach(function (key) {
+    var app = appRegistry[key];
+    if (app.closeBtn) app.closeBtn.addEventListener('click', function () { closeAppWindow(key); });
+    if (app.minBtn) app.minBtn.addEventListener('click', function () { animateWindowMinimize(key, true); });
+    if (app.maxBtn) app.maxBtn.addEventListener('click', function () { toggleWindowMaximize(key); });
+    if (app.dockEl) app.dockEl.addEventListener('click', function () { openOrToggleAppFromDock(key); });
   });
 
+  document.getElementById('btn-test-minimize').addEventListener('click', function () {
+    if (!appRegistry.finder.open) openOrToggleAppFromDock('finder');
+    else animateWindowMinimize('finder');
+  });
+
+  // --- Interactive Preview Menu Bar, Control Center Popover & System Settings ---
+  var settingsState = { wifi: true, bluetooth: true, volume: 72, muted: false, activeTab: 'wifi' };
+
+  function syncSystemSettingsUI() {
+    var mbWifi = document.getElementById('menubar-icon-wifi');
+    var mbBt = document.getElementById('menubar-icon-bluetooth');
+    var mbSnd = document.getElementById('menubar-icon-sound');
+    if (mbWifi) mbWifi.style.opacity = settingsState.wifi ? '1' : '0.40';
+    if (mbBt) mbBt.style.opacity = settingsState.bluetooth ? '1' : '0.40';
+    var effVol = settingsState.muted ? 0 : settingsState.volume;
+    if (mbSnd) mbSnd.style.opacity = effVol === 0 ? '0.40' : '1';
+
+    var wLbl = settingsState.wifi ? 'Studio 6E' : 'Off';
+    var bLbl = settingsState.bluetooth ? 'Connected' : 'Off';
+    var sLbl = settingsState.muted ? 'Muted' : (settingsState.volume + ' %');
+
+    ['cc-label-wifi', 'popover-label-wifi'].forEach(function (id) { var e = document.getElementById(id); if (e) e.textContent = wLbl; });
+    ['cc-label-bluetooth', 'popover-label-bluetooth'].forEach(function (id) { var e = document.getElementById(id); if (e) e.textContent = bLbl; });
+    ['cc-label-sound', 'popover-label-sound'].forEach(function (id) { var e = document.getElementById(id); if (e) e.textContent = sLbl; });
+
+    var swSt = document.getElementById('settings-wifi-status');
+    if (swSt) swSt.textContent = settingsState.wifi ? 'Studio 6E · 1.2 Gbps' : 'Wi-Fi Off';
+    setSwitch('settings-toggle-wifi', settingsState.wifi);
+
+    var sbSt = document.getElementById('settings-bt-status');
+    if (sbSt) sbSt.textContent = settingsState.bluetooth ? 'Connected · 2 devices' : 'Bluetooth Off';
+    var sbBd = document.getElementById('settings-bt-badge');
+    if (sbBd) sbBd.textContent = settingsState.bluetooth ? 'Active' : 'Off';
+    setSwitch('settings-toggle-bluetooth', settingsState.bluetooth);
+
+    var ssVal = document.getElementById('settings-sound-val');
+    if (ssVal) ssVal.textContent = sLbl;
+    var ssMute = document.getElementById('settings-mute-label');
+    if (ssMute) ssMute.textContent = settingsState.muted ? 'Unmute' : 'Mute';
+  }
+
+  var mbCcBtn = document.getElementById('menubar-btn-control-center');
+  var mbCcPop = document.getElementById('menubar-cc-popover');
+
+  function setCcPopoverOpen(isOpen) {
+    if (!mbCcPop || !mbCcBtn) return;
+    if (isOpen) { mbCcPop.classList.remove('hidden'); mbCcBtn.setAttribute('aria-expanded', 'true'); }
+    else { mbCcPop.classList.add('hidden'); mbCcBtn.setAttribute('aria-expanded', 'false'); }
+  }
+
+  if (mbCcBtn) {
+    mbCcBtn.addEventListener('click', function (e) {
+      e.stopPropagation();
+      setCcPopoverOpen(mbCcPop.classList.contains('hidden'));
+    });
+  }
+  var stageEl = document.getElementById('desktop-stage');
+  if (stageEl) {
+    stageEl.addEventListener('click', function (e) {
+      if (mbCcPop && !mbCcPop.classList.contains('hidden') && !mbCcPop.contains(e.target) && !mbCcBtn.contains(e.target)) {
+        setCcPopoverOpen(false);
+      }
+    });
+  }
+
+  function selectSettingsTab(tabName) {
+    settingsState.activeTab = tabName;
+    document.querySelectorAll('.settings-tab-btn').forEach(function (btn) {
+      var isSel = btn.getAttribute('data-settings-tab') === tabName;
+      btn.setAttribute('aria-selected', isSel ? 'true' : 'false');
+      if (isSel) btn.classList.add('active');
+      else btn.classList.remove('active');
+    });
+    ['wifi', 'bluetooth', 'sound', 'dock'].forEach(function (p) {
+      var panel = document.getElementById('settings-panel-' + p);
+      if (panel) {
+        if (p === tabName) panel.classList.remove('hidden');
+        else panel.classList.add('hidden');
+      }
+    });
+  }
+
+  function openSettingsToTab(tabName) {
+    setCcPopoverOpen(false);
+    selectSettingsTab(tabName);
+    var sApp = appRegistry.settings;
+    if (!sApp.open) openOrToggleAppFromDock('settings');
+    else if (sApp.minimized) { state.maximizedWindow = null; animateWindowMinimize('settings', false); }
+    else { state.maximizedWindow = null; syncAppDotsAndLayout(); }
+  }
+
+  [
+    ['menubar-btn-wifi', 'wifi'],
+    ['menubar-btn-bluetooth', 'bluetooth'],
+    ['menubar-btn-sound', 'sound'],
+    ['cc-btn-wifi', 'wifi'],
+    ['cc-btn-bluetooth', 'bluetooth'],
+    ['cc-btn-sound', 'sound'],
+    ['popover-btn-wifi', 'wifi'],
+    ['popover-btn-bluetooth', 'bluetooth'],
+    ['popover-btn-sound', 'sound'],
+    ['popover-btn-settings', 'wifi']
+  ].forEach(function (pair) {
+    var el = document.getElementById(pair[0]);
+    if (el) el.addEventListener('click', function () { openSettingsToTab(pair[1]); });
+  });
+
+  document.querySelectorAll('.settings-tab-btn').forEach(function (btn) {
+    btn.addEventListener('click', function () { selectSettingsTab(btn.getAttribute('data-settings-tab')); });
+  });
+
+  var stWifi = document.getElementById('settings-toggle-wifi');
+  if (stWifi) stWifi.addEventListener('click', function () { settingsState.wifi = !settingsState.wifi; syncSystemSettingsUI(); });
+  var stBt = document.getElementById('settings-toggle-bluetooth');
+  if (stBt) stBt.addEventListener('click', function () { settingsState.bluetooth = !settingsState.bluetooth; syncSystemSettingsUI(); });
+  var stMute = document.getElementById('settings-toggle-mute');
+  if (stMute) stMute.addEventListener('click', function () { settingsState.muted = !settingsState.muted; syncSystemSettingsUI(); });
+  var stVol = document.getElementById('settings-slider-volume');
+  if (stVol) stVol.addEventListener('input', function (e) {
+    settingsState.volume = Number(e.target.value);
+    if (settingsState.volume > 0 && settingsState.muted) settingsState.muted = false;
+    syncSystemSettingsUI();
+  });
+
+  syncSystemSettingsUI();
   syncPreviewAndControls();
   postIpc({ cmd: 'init' });
 })();
