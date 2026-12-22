@@ -1,7 +1,9 @@
 #![allow(clippy::missing_safety_doc)]
 
 mod control_center;
+mod glass_menu;
 mod menubar_window;
+mod spotlight;
 mod system_info;
 
 use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
@@ -13,7 +15,9 @@ use glassforge_common::{GlassConfig, HookStatus, HostActionCallback, GLASSFORGE_
 use windows::Win32::Foundation::{HWND, LPARAM, WPARAM};
 use windows::Win32::UI::WindowsAndMessaging::{IsWindow, PostMessageW};
 
-use crate::menubar_window::{run_menubar_loop, WM_MENUBAR_STOP, WM_MENUBAR_UPDATE};
+use crate::menubar_window::{
+    run_menubar_loop, WM_MENUBAR_SPOTLIGHT, WM_MENUBAR_STOP, WM_MENUBAR_UPDATE,
+};
 
 struct MenuBarEngine {
     config: GlassConfig,
@@ -138,6 +142,22 @@ pub unsafe extern "C" fn glassforge_menubar_apply(cfg: *const GlassConfig) -> u3
 #[no_mangle]
 pub unsafe extern "C" fn glassforge_menubar_update(cfg: *const GlassConfig) -> u32 {
     glassforge_menubar_apply(cfg)
+}
+
+#[no_mangle]
+pub extern "C" fn glassforge_menubar_toggle_spotlight() -> u32 {
+    if let Ok(guard) = engine().lock() {
+        if guard.hwnd != 0 {
+            let hwnd = HWND(guard.hwnd as *mut _);
+            unsafe {
+                if IsWindow(hwnd).as_bool() {
+                    let _ = PostMessageW(hwnd, WM_MENUBAR_SPOTLIGHT, WPARAM(0), LPARAM(0));
+                    return 1;
+                }
+            }
+        }
+    }
+    0
 }
 
 #[no_mangle]

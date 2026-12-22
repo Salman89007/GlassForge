@@ -4,6 +4,7 @@ use std::path::PathBuf;
 fn main() {
     println!("cargo:rerun-if-changed=../../assets/app.manifest");
     println!("cargo:rerun-if-changed=../../assets/tahoe_wallpaper.png");
+    println!("cargo:rerun-if-changed=../../assets/tahoe_wave.jpg");
 
     let out_dir = PathBuf::from(std::env::var("OUT_DIR").expect("OUT_DIR"));
     let ico_path = out_dir.join("glassforge.ico");
@@ -18,11 +19,11 @@ fn main() {
     res.set_icon(ico_path.to_str().expect("ico path utf8"));
     res.set_manifest_file("../../assets/app.manifest");
     res.set("ProductName", "GlassForge");
-    res.set("ProductVersion", "2.0.1.0");
-    res.set("FileVersion", "2.0.1.0");
+    res.set("ProductVersion", "2.1.0.0");
+    res.set("FileVersion", "2.1.0.0");
     res.set(
         "FileDescription",
-        "GlassForge v2.0.1 - Windows 11 to macOS Tahoe Liquid Glass",
+        "GlassForge v2.1.0 - Windows 11 to macOS Tahoe 26 Liquid Glass",
     );
     res.set("OriginalFilename", "GlassForge.exe");
     res.set("CompanyName", "Salman89007");
@@ -32,7 +33,7 @@ fn main() {
     }
 }
 
-/// Generates a clean 64x64 emerald Tahoe Liquid Glass layers icon packaged as a PNG-in-ICO file.
+/// Generates a clean 64x64 Tahoe Blue Liquid Glass layers icon packaged as a PNG-in-ICO file.
 fn generate_glassforge_ico(size: u32) -> Vec<u8> {
     let mut rgba = vec![0u8; (size * size * 4) as usize];
     let sf = size as f32;
@@ -46,10 +47,10 @@ fn generate_glassforge_ico(size: u32) -> Vec<u8> {
             if sdf <= 0.75 {
                 let edge_alpha = (0.75 - sdf).clamp(0.0, 1.0);
                 let t = fy / sf;
-                // Emerald Tahoe gradient (#00652C -> #15803D) + top specular sheen
-                let mut r = 0.0 + t * 21.0;
-                let mut g = 101.0 + t * 27.0;
-                let mut b = 44.0 + t * 17.0;
+                // Tahoe 26 Liquid Glass Blue gradient (#007AFF -> #0051D5) + top specular sheen
+                let mut r = 10.0 - t * 10.0;
+                let mut g = 132.0 - t * 44.0;
+                let mut b = 255.0 - t * 38.0;
 
                 if t < 0.35 {
                     let sheen = (1.0 - t / 0.35) * 48.0;
@@ -81,9 +82,9 @@ fn generate_glassforge_ico(size: u32) -> Vec<u8> {
                     g = 253.0;
                     b = 250.0;
                 } else if mid_band || bot_band {
-                    r = 211.0;
-                    g = 255.0;
-                    b = 213.0;
+                    r = 204.0;
+                    g = 232.0;
+                    b = 255.0;
                 }
 
                 let idx = ((y * size + x) * 4) as usize;

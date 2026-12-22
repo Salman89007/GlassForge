@@ -310,11 +310,11 @@ fn compute_specular_border_bgr(config: &GlassConfig, is_dark: bool) -> u32 {
     let rim = (config.specular_rim_pct as f32 / 100.0).clamp(0.0, 1.0);
     let (ar, ag, ab) = config.accent_rgb();
     let (base_r, base_g, base_b) = if is_dark {
-        (58.0 + rim * 62.0, 64.0 + rim * 62.0, 62.0 + rim * 62.0)
+        (68.0 + rim * 76.0, 74.0 + rim * 76.0, 84.0 + rim * 78.0)
     } else {
-        (208.0 + rim * 44.0, 214.0 + rim * 38.0, 212.0 + rim * 40.0)
+        (216.0 + rim * 38.0, 224.0 + rim * 31.0, 234.0 + rim * 21.0)
     };
-    let tint = 0.16;
+    let tint = 0.14;
     let nr = (base_r * (1.0 - tint) + ar as f32 * tint).clamp(0.0, 255.0) as u32;
     let ng = (base_g * (1.0 - tint) + ag as f32 * tint).clamp(0.0, 255.0) as u32;
     let nb = (base_b * (1.0 - tint) + ab as f32 * tint).clamp(0.0, 255.0) as u32;

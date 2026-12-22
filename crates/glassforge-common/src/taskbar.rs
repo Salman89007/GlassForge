@@ -203,9 +203,12 @@ pub fn is_excluded_window_class(class: &str) -> bool {
             | "IME"
             | "MSCTFIME UI"
             | "GlassForgeDockWnd"
+            | "GlassForgeDockBackdropWnd"
             | "GlassForgeDockTipWnd"
             | "GlassForgeMenuBarWnd"
+            | "GlassForgeMenuPopupWnd"
             | "GlassForgeControlCenterWnd"
+            | "GlassForgeSpotlightWnd"
             | "GlassForgeGenieAnimWnd"
     ) {
         return true;
@@ -459,9 +462,9 @@ pub fn get_current_process_memory_mb() -> f64 {
     }
 }
 
-/// Logical 30px Tahoe Menu Bar height scaled to the active primary monitor DPI.
+/// Logical 28px macOS Tahoe 26 Menu Bar height scaled to the active primary monitor DPI.
 pub fn compute_tahoe_menubar_height(dpi_scale: f32) -> i32 {
-    (30.0 * dpi_scale.clamp(1.0, 2.5)).round() as i32
+    (28.0 * dpi_scale.clamp(1.0, 2.5)).round() as i32
 }
 
 /// Computes the exact Tahoe desktop work area:

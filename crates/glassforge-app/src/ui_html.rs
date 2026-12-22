@@ -2,33 +2,34 @@ use crate::ui_css::STUDIO_CSS;
 use crate::ui_script::STUDIO_JS;
 
 pub const WALLPAPER_PNG: &[u8] = include_bytes!("../../../assets/tahoe_wallpaper.png");
+pub const TAHOE_WAVE_JPG: &[u8] = include_bytes!("../../../assets/tahoe_wave.jpg");
 
 const SVG_LAYERS: &str = r##"<svg class="icon-svg icon-lg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polygon points="12 2 2 7 12 12 22 7 12 2"/><polyline points="2 12 12 17 22 12"/><polyline points="2 17 12 22 22 17"/></svg>"##;
 const SVG_BACK: &str = r##"<svg class="icon-svg icon-sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="19" y1="12" x2="5" y2="12"/><polyline points="12 19 5 12 12 5"/></svg>"##;
 const SVG_BOLT: &str = r##"<svg class="icon-svg icon-sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"/></svg>"##;
-const SVG_SPARKLE: &str = r##"<svg class="icon-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3l1.9 5.8L20 10.7l-5.8 1.9L12 18.5l-1.9-5.9L4 10.7l6.1-1.9L12 3z"/><path d="M5 3v4"/><path d="M19 17v4"/><path d="M3 5h4"/><path d="M17 19h4"/></svg>"##;
-const SVG_TUNE: &str = r##"<svg class="icon-svg icon-sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><line x1="4" y1="21" x2="4" y2="14"/><line x1="4" y1="10" x2="4" y2="3"/><line x1="12" y1="21" x2="12" y2="12"/><line x1="12" y1="8" x2="12" y2="3"/><line x1="20" y1="21" x2="20" y2="16"/><line x1="20" y1="12" x2="20" y2="3"/></svg>"##;
+const SVG_SPARKLE: &str = r##"<svg class="icon-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3l1.9 5.8L20 10.7l-5.8 1.9L12 18.5l-1.9-5.9L4 10.7l6.1-1.9L12 3z"/></svg>"##;
+const SVG_TUNE: &str = r##"<svg class="icon-svg icon-sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><rect x="3" y="5" width="18" height="6" rx="3"/><circle cx="16" cy="8" r="2" fill="currentColor"/><rect x="3" y="13" width="18" height="6" rx="3"/><circle cx="8" cy="16" r="2" fill="currentColor"/></svg>"##;
+const SVG_SEARCH: &str = r##"<svg class="icon-svg icon-sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><circle cx="11" cy="11" r="7"/><line x1="20" y1="20" x2="16.2" y2="16.2"/></svg>"##;
 const SVG_REFRESH: &str = r##"<svg class="icon-svg icon-sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="23 4 23 10 17 10"/><path d="M20.49 15a9 9 0 1 1-2.12-9.36L23 10"/></svg>"##;
 const SVG_SHIELD: &str = r##"<svg class="icon-svg icon-sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/><path d="m9 12 2 2 4-4"/></svg>"##;
 const SVG_EJECT: &str = r##"<svg class="icon-svg icon-sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polygon points="12 5 5 14 19 14 12 5"/><line x1="5" y1="19" x2="19" y2="19"/></svg>"##;
-const SVG_WIFI: &str = r##"<svg class="icon-svg icon-sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M5 12.55a11 11 0 0 1 14.08 0"/><path d="M8.53 16.11a6 6 0 0 1 6.95 0"/><line x1="12" y1="20" x2="12.01" y2="20"/></svg>"##;
+const SVG_WIFI: &str = r##"<svg class="icon-svg icon-sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round"><path d="M5 12.55a11 11 0 0 1 14.08 0"/><path d="M8.53 16.11a6 6 0 0 1 6.95 0"/><line x1="12" y1="20" x2="12.01" y2="20"/></svg>"##;
 const SVG_VOL: &str = r##"<svg class="icon-svg icon-sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/><path d="M15.54 8.46a5 5 0 0 1 0 7.07"/></svg>"##;
 const SVG_CLOUD: &str = r##"<svg class="icon-svg icon-sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M18 10h-1.26A8 8 0 1 0 9 20h9a5 5 0 0 0 0-10z"/></svg>"##;
 const SVG_BT: &str = r##"<svg class="icon-svg icon-sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="6.5 6.5 17.5 17.5 12 23 12 1 17.5 6.5 6.5 17.5"/></svg>"##;
-const SVG_MEM: &str = r##"<svg class="icon-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="4" y="4" width="16" height="16" rx="2"/><rect x="9" y="9" width="6" height="6"/></svg>"##;
-const SVG_DOCK: &str = r##"<svg class="icon-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="4" width="18" height="16" rx="2"/><line x1="3" y1="15" x2="21" y2="15"/></svg>"##;
-const SVG_BAR: &str = r##"<svg class="icon-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="4" width="18" height="16" rx="2"/><line x1="3" y1="9" x2="21" y2="9"/></svg>"##;
+const SVG_MOON: &str = r##"<svg class="icon-svg icon-sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/></svg>"##;
+const SVG_MEM: &str = r##"<svg class="icon-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="4" y="4" width="16" height="16" rx="3"/><rect x="9" y="9" width="6" height="6" rx="1"/></svg>"##;
+const SVG_DOCK: &str = r##"<svg class="icon-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="4" width="18" height="16" rx="3"/><line x1="6" y1="16" x2="18" y2="16"/></svg>"##;
+const SVG_BAR: &str = r##"<svg class="icon-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="4" width="18" height="16" rx="3"/><line x1="3" y1="9" x2="21" y2="9"/></svg>"##;
 
 pub fn build_studio_html() -> String {
-    let mut html = String::with_capacity(48 * 1024);
+    let mut html = String::with_capacity(60 * 1024);
     html.push_str(r##"<!DOCTYPE html>
 <html lang="en">
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>GlassForge — Windows 11 to macOS Tahoe Liquid Glass</title>
-  <link rel="preconnect" href="https://fonts.googleapis.com">
-  <link href="https://fonts.googleapis.com/css2?family=Manrope:wght@600;700&family=Instrument+Sans:wght@400;500;600&family=Fira+Code:wght@500&display=swap" rel="stylesheet">
+  <title>GlassForge — Windows 11 to macOS Tahoe 26 Liquid Glass</title>
   <style>"##);
     html.push_str(STUDIO_CSS);
     html.push_str(r##"</style>
@@ -37,7 +38,7 @@ pub fn build_studio_html() -> String {
 "##);
 
     // =========================================================================
-    // VIEW 1: WORKBENCH (glassforge_windows_11_to_macos_tahoe)
+    // VIEW 1: WORKBENCH
     // =========================================================================
     html.push_str(&format!(r##"
 <div id="view-workbench" class="view-page active">
@@ -48,27 +49,31 @@ pub fn build_studio_html() -> String {
         <div class="brand-text">
           <div class="brand-title-row">
             <h1 class="brand-title">GlassForge</h1>
-            <span id="env-badge" class="env-pill">v2.0.1 · Rust · Native DWM · Win11</span>
+            <span id="env-badge" class="env-pill">v2.1.0 · Tahoe 26 · Rust · Win11</span>
           </div>
-          <p class="brand-subtitle">macOS Tahoe Liquid Glass compositor &amp; DWM shell bridge</p>
+          <p class="brand-subtitle">macOS Tahoe 26 Liquid Glass · Control Center &amp; Spotlight</p>
         </div>
       </div>
 
       <div class="header-actions">
         <span id="master-status-badge" role="status" class="status-badge">
           <span class="status-dot"></span>
-          <span id="master-status-text">3/3 DLLs Verified · 1.2 ms</span>
+          <span id="master-status-text">3/3 DLLs Verified · 1.0 ms</span>
         </span>
-        <button type="button" data-nav="tray" class="btn btn-soft btn-sm" title="System Tray &amp; Quick Toggles">
+        <button id="btn-open-spotlight" type="button" class="btn btn-soft btn-sm" title="Open Tahoe 26 Liquid Glass Spotlight (Ctrl+Alt+Space)">
+          {SVG_SEARCH}
+          <span>Spotlight</span>
+        </button>
+        <button type="button" data-nav="tray" class="btn btn-soft btn-sm" title="System Tray &amp; Modular Control Center">
           {SVG_TUNE}
-          <span>Tray &amp; Toggles</span>
+          <span>Tray &amp; Controls</span>
         </button>
         <button id="btn-restore" type="button" class="btn btn-secondary" title="Restores native Windows 11 taskbar and DWM defaults (Ctrl+Alt+Shift+R)">
-          <span>Restore Win11 Shell</span>
+          <span>Restore Win11</span>
         </button>
         <button id="btn-apply" type="button" class="btn btn-primary">
           {SVG_SPARKLE}
-          <span id="btn-apply-label">Apply Tahoe Glass</span>
+          <span id="btn-apply-label">Apply Tahoe 26 Glass</span>
         </button>
       </div>
     </div>
@@ -90,7 +95,7 @@ pub fn build_studio_html() -> String {
           <div class="service-box">
             <div class="dll-meta">
               <span class="mono-sm">GlassForge.exe</span>
-              <span id="daemon-pid-text" class="mono-sm body-sm">PID 4812 · 14.2 MB · Native IPC</span>
+              <span id="daemon-pid-text" class="mono-sm body-sm">PID 4812 · 14.2 MB · ABI v3</span>
             </div>
             <button id="btn-restart-daemon" type="button" class="btn btn-secondary btn-xs">
               {SVG_REFRESH}<span>Restart</span>
@@ -102,10 +107,10 @@ pub fn build_studio_html() -> String {
         <article class="card">
           <header class="card-header">
             <div>
-              <h2 class="title-md">DLL Injector</h2>
-              <p class="body-sm">Win32 &amp; DWM shell hook injection</p>
+              <h2 class="title-md">Native x64 Hook Modules</h2>
+              <p class="body-sm">Direct2D, UpdateLayeredWindow &amp; DWM bridge</p>
             </div>
-            <span class="arch-badge">x64</span>
+            <span class="arch-badge">ABI v3</span>
           </header>
 
           <label class="section-stack" style="gap:4px;">
@@ -118,24 +123,24 @@ pub fn build_studio_html() -> String {
           </label>
 
           <div class="section-stack">
-            <a href="#" data-nav="dll-dwm" class="dll-row dll-link" title="Inspect dwm_glass.dll exports &amp; shader tuning">
+            <a href="#" data-nav="dll-dwm" class="dll-row dll-link" title="Inspect dwm_glass.dll exports &amp; specular rim">
               <div class="dll-meta">
                 <span class="mono-sm">dwm_glass.dll</span>
-                <span class="body-sm">DirectComposition blur &amp; corners</span>
+                <span class="body-sm">Liquid Glass blur, corners &amp; rim</span>
               </div>
-              <span id="dll-status-0" class="dll-chip">Verified · 0.8 ms</span>
+              <span id="dll-status-0" class="dll-chip">Verified · 0.6 ms</span>
             </a>
-            <a href="#" data-nav="dll-dock" class="dll-row dll-link" title="Inspect tahoe_dock.dll taskbar hooks &amp; Magic Lamp">
+            <a href="#" data-nav="dll-dock" class="dll-row dll-link" title="Inspect tahoe_dock.dll Liquid Glass Dock &amp; Genie">
               <div class="dll-meta">
                 <span class="mono-sm">tahoe_dock.dll</span>
-                <span class="body-sm">Classic Tahoe dock &amp; taskbar hook</span>
+                <span class="body-sm">Anti-aliased Tahoe Dock &amp; Magic Lamp</span>
               </div>
               <span id="dll-status-1" class="dll-chip">Verified · 0.3 ms</span>
             </a>
-            <a href="#" data-nav="dll-menubar" class="dll-row dll-link" title="Inspect menubar_hook.dll top bar &amp; tray bridge">
+            <a href="#" data-nav="dll-menubar" class="dll-row dll-link" title="Inspect menubar_hook.dll transparent top bar, Control Center &amp; Spotlight">
               <div class="dll-meta">
                 <span class="mono-sm">menubar_hook.dll</span>
-                <span class="body-sm">Transparent top bar &amp; tray bridge</span>
+                <span class="body-sm">Transparent Bar, Control Center &amp; Spotlight</span>
               </div>
               <span id="dll-status-2" class="dll-chip">Verified · 0.1 ms</span>
             </a>
@@ -152,22 +157,22 @@ pub fn build_studio_html() -> String {
 
         <!-- Desktop Modules -->
         <section class="section-stack" aria-label="Desktop modules">
-          <h2 class="title-md" style="padding:0 4px;">Desktop Modules</h2>
+          <h2 class="title-md" style="padding:0 4px;">Tahoe 26 Desktop Modules</h2>
           <label class="toggle-row">
-            <div class="dll-meta"><span class="label-lg">Liquid Glass Windows</span><span class="body-sm">Refractive backdrop &amp; specular rim</span></div>
+            <div class="dll-meta"><span class="label-lg">Liquid Glass Windows</span><span class="body-sm">Refractive backdrop &amp; luminous specular rim</span></div>
             <button id="switch-windows" type="button" role="switch" aria-checked="true" class="switch-btn"><span class="switch-thumb"></span></button>
           </label>
           <label class="toggle-row">
-            <div class="dll-meta"><span class="label-lg">Transparent Menu Bar</span><span class="body-sm">Full-bleed Tahoe top bar &amp; controls</span></div>
+            <div class="dll-meta"><span class="label-lg">Transparent Menu Bar</span><span class="body-sm">Borderless Tahoe 26 bar, Glass Menus &amp; CC</span></div>
             <button id="switch-menubar" type="button" role="switch" aria-checked="true" class="switch-btn"><span class="switch-thumb"></span></button>
           </label>
           <label class="toggle-row">
-            <div class="dll-meta"><span class="label-lg">Tahoe Floating Dock</span><span class="body-sm">Replaces Win11 taskbar with glass dock</span></div>
+            <div class="dll-meta"><span class="label-lg">Tahoe Floating Dock</span><span class="body-sm">Live-widening Liquid Glass pill &amp; bounce</span></div>
             <button id="switch-dock" type="button" role="switch" aria-checked="true" class="switch-btn"><span class="switch-thumb"></span></button>
           </label>
           <label class="toggle-row">
-            <div class="dll-meta"><span class="label-lg">Clear Glass App Icons</span><span class="body-sm">Uniform rounded-square glass icons</span></div>
-            <button id="switch-icons" type="button" role="switch" aria-checked="true" class="switch-btn"><span class="switch-thumb"></span></button>
+            <div class="dll-meta"><span class="label-lg">Spotlight &amp; App Launcher</span><span class="body-sm">Ctrl+Alt+Space floating glass pill &amp; orbs</span></div>
+            <button id="switch-spotlight" type="button" role="switch" aria-checked="true" class="switch-btn"><span class="switch-thumb"></span></button>
           </label>
         </section>
       </aside>
@@ -178,306 +183,410 @@ pub fn build_studio_html() -> String {
         <div class="grid-3">
           <div role="button" tabindex="0" data-preset="clear" class="preset-card active">
             <header class="row-between"><h3 class="title-md">Clear Glass</h3><span class="preset-badge">Active</span></header>
-            <p class="body-sm">All-clear translucent layers with bright specular edges.</p>
+            <p class="body-sm">Signature Tahoe 26 crystal layers with crisp bright specular rims.</p>
           </div>
           <div role="button" tabindex="0" data-preset="tinted" class="preset-card">
             <header class="row-between"><h3 class="title-md">Tinted Mist</h3><span class="preset-badge">Select</span></header>
-            <p class="body-sm">Wallpaper-sampled emerald tint for higher text legibility.</p>
+            <p class="body-sm">Soft sapphire-tinted glass for elevated legibility over vivid waves.</p>
           </div>
           <div role="button" tabindex="0" data-preset="midnight" class="preset-card">
             <header class="row-between"><h3 class="title-md">Midnight Glass</h3><span class="preset-badge">Select</span></header>
-            <p class="body-sm">Deep smoked glass with crisp rim highlights for night work.</p>
+            <p class="body-sm">Deep smoked obsidian Liquid Glass with luminous edge highlights.</p>
           </div>
         </div>
 
-        <!-- Live Windows 11 Desktop Preview -->
+        <!-- Live Interactive macOS Tahoe 26 Desktop Preview -->
         <div class="card card-compact">
-          <div class="row-between" style="flex-wrap:wrap;">
-            <div class="row-gap-sm text-primary">
-              <svg class="icon-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="2" y="3" width="20" height="14" rx="2"/><line x1="8" y1="21" x2="16" y2="21"/><line x1="12" y1="17" x2="12" y2="21"/></svg>
-              <h2 class="title-md">Live Windows 11 Desktop Preview</h2>
+          <div class="row-between" style="flex-wrap:nowrap;gap:8px;">
+            <div class="row-gap-sm text-primary" style="min-width:0;">
+              <svg class="icon-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" style="flex-shrink:0;"><rect x="2" y="3" width="20" height="14" rx="2"/><line x1="8" y1="21" x2="16" y2="21"/><line x1="12" y1="17" x2="12" y2="21"/></svg>
+              <h2 class="title-md truncate">Tahoe 26 Desktop Preview</h2>
             </div>
-            <div class="row-gap-sm">
-              <div class="seg-group" role="group" aria-label="Preview window mode">
-                <button id="btn-mode-single" type="button" class="seg-btn">Single</button>
-                <button id="btn-mode-multi" type="button" class="seg-btn active">Multi-Window</button>
+            <div class="row-gap-xs" style="flex-shrink:0;white-space:nowrap;">
+              <div class="seg-group" role="group" aria-label="Wallpaper">
+                <button id="btn-wp-wave" type="button" class="seg-btn active">Tahoe Wave</button>
+                <button id="btn-wp-alpine" type="button" class="seg-btn">Alpine</button>
               </div>
-              <span id="preview-meta" class="mono-sm body-sm">1920×1080 · Clear Glass · 28 px blur</span>
+              <div class="seg-group" role="group" aria-label="Preview window mode">
+                <button id="btn-mode-single" type="button" class="seg-btn">Desktop</button>
+                <button id="btn-mode-multi" type="button" class="seg-btn active">Windows</button>
+              </div>
+              <span id="preview-meta" class="mono-sm body-sm">1920×1080 · Clear Glass · 28 px</span>
             </div>
           </div>
 
           <div id="desktop-stage" class="desktop-stage">
-            <img src="/wallpaper.png" alt="Lake Tahoe alpine wallpaper" class="stage-wallpaper">
+            <img id="stage-wallpaper-img" src="/tahoe-wave.jpg" alt="macOS Tahoe 26 Liquid Glass Wave" class="stage-wallpaper">
 
-            <!-- Preview Menu Bar (Interactive Wi-Fi, Bluetooth, Sound & Control Center) -->
+            <!-- Authentic macOS Tahoe 26 Transparent Borderless Menu Bar -->
             <div id="preview-menubar" class="preview-menubar">
               <div class="mb-left">
-                <svg class="icon-svg icon-sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="8"/><circle cx="12" cy="12" r="3" fill="currentColor"/></svg>
-                <span class="mb-app">Finder</span><span>File</span><span>Edit</span><span>View</span><span>Window</span>
+                <button id="menubar-btn-apple" type="button" class="mb-icon-btn" title="Tahoe System Menu">
+                  <svg class="icon-svg icon-sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="8"/><circle cx="12" cy="12" r="3" fill="currentColor"/></svg>
+                </button>
+                <button id="menubar-btn-app" type="button" class="mb-item mb-app">Finder</button>
+                <span class="mb-item">File</span>
+                <span class="mb-item">Edit</span>
+                <span class="mb-item">View</span>
+                <span class="mb-item">Go</span>
+                <span class="mb-item">Window</span>
+                <span class="mb-item">Help</span>
               </div>
               <div class="mb-right">
-                <button id="menubar-btn-wifi" type="button" class="mb-icon-btn" title="Wi-Fi Settings" aria-label="Open Wi-Fi in System Settings"><span id="menubar-icon-wifi">{SVG_WIFI}</span></button>
-                <button id="menubar-btn-bluetooth" type="button" class="mb-icon-btn" title="Bluetooth Settings" aria-label="Open Bluetooth in System Settings"><span id="menubar-icon-bluetooth">{SVG_BT}</span></button>
-                <button id="menubar-btn-sound" type="button" class="mb-icon-btn" title="Sound Settings" aria-label="Open Sound in System Settings"><span id="menubar-icon-sound">{SVG_VOL}</span></button>
-                <button id="menubar-btn-control-center" type="button" class="mb-icon-btn" title="Control Center" aria-label="Toggle Control Center Popover" aria-expanded="false">{SVG_TUNE}</button>
-                <span id="preview-clock" style="margin-left:2px;">Fri 12:21 PM</span>
+                <button id="menubar-btn-wifi" type="button" class="mb-icon-btn" title="Wi-Fi Popover"><span id="menubar-icon-wifi">{SVG_WIFI}</span></button>
+                <button id="menubar-btn-spotlight" type="button" class="mb-icon-btn" title="Tahoe 26 Spotlight Search">{SVG_SEARCH}</button>
+                <button id="menubar-btn-control-center" type="button" class="mb-icon-btn" title="Modular Liquid Glass Control Center" aria-expanded="false">{SVG_TUNE}</button>
+                <span id="preview-clock" class="mb-item" style="font-weight:600;padding:2px 6px;">Thu Jun 12  2:56 PM</span>
               </div>
             </div>
 
-            <!-- Control Center Quick-Settings Popover -->
-            <div id="menubar-cc-popover" class="hidden mb-cc-popover tahoe-glass-surface" role="dialog" aria-label="Control Center">
-              <div class="row-between" style="padding:0 2px;">
-                <span class="label-sm" style="color:inherit;font-weight:600;">Control Center</span>
-                <span class="mono-sm text-primary">Tahoe</span>
-              </div>
-              <div class="pop-tiles">
-                <button id="popover-btn-wifi" type="button" class="pop-tile">
-                  <span id="popover-icon-wifi" class="text-primary">{SVG_WIFI}</span>
-                  <span id="popover-label-wifi" class="label-sm truncate" style="color:inherit;width:100%;text-align:left;">Studio 6E</span>
-                </button>
-                <button id="popover-btn-bluetooth" type="button" class="pop-tile">
-                  <span id="popover-icon-bluetooth" class="text-primary">{SVG_BT}</span>
-                  <span id="popover-label-bluetooth" class="label-sm truncate" style="color:inherit;width:100%;text-align:left;">Connected</span>
-                </button>
-                <button id="popover-btn-sound" type="button" class="pop-tile">
-                  <span id="popover-icon-sound" class="text-primary">{SVG_VOL}</span>
-                  <span id="popover-label-sound" class="label-sm truncate" style="color:inherit;width:100%;text-align:left;">72 %</span>
-                </button>
-              </div>
-              <button id="popover-btn-settings" type="button" class="pop-settings-btn">
-                <span>Open System Settings…</span>
-                <span>→</span>
-              </button>
+            <!-- Liquid Glass Apple/Tahoe Menu (`b_433.0s.png`) -->
+            <div id="preview-apple-menu" class="hidden tahoe-float-menu tahoe-glass-surface">
+              <button type="button" class="tmenu-row" data-amenu="about"><span>About GlassForge 26</span><span class="tmenu-sc">⌘I</span></button>
+              <button type="button" class="tmenu-row" data-amenu="settings"><span>System Settings…</span></button>
+              <button type="button" class="tmenu-row" data-amenu="spotlight"><span>Applications &amp; Spotlight</span><span class="tmenu-sc">⌃⌥␣</span></button>
+              <div class="tmenu-sep"></div>
+              <button type="button" class="tmenu-row" data-amenu="clear"><span>Preset: Clear Glass</span></button>
+              <button type="button" class="tmenu-row" data-amenu="tinted"><span>Preset: Tinted Mist</span></button>
+              <button type="button" class="tmenu-row" data-amenu="midnight"><span>Preset: Midnight Glass</span></button>
+              <div class="tmenu-sep"></div>
+              <button type="button" class="tmenu-row" data-amenu="menubar-style"><span>Toggle Transparent Menu Bar</span></button>
             </div>
 
-            <!-- Auto-fit 6-App Floating Windows Area -->
+            <!-- Liquid Glass Wi-Fi Popover (`t_399.0s.png`) -->
+            <div id="preview-wifi-popover" class="hidden tahoe-wifi-popover tahoe-glass-surface">
+              <div class="row-between">
+                <span class="label-md" style="color:inherit;">Wi-Fi</span>
+                <button id="pop-wifi-switch" type="button" role="switch" aria-checked="true" class="switch-btn switch-sm"><span class="switch-thumb"></span></button>
+              </div>
+              <div class="tmenu-sep" style="margin:2px 0;"></div>
+              <span class="label-sm" style="color:inherit;opacity:0.7;">Known Networks</span>
+              <div class="row-gap-sm" style="padding:5px 7px;border-radius:10px;background:rgba(var(--accent-rgb),0.16);">
+                <span style="width:24px;height:24px;border-radius:999px;background:var(--accent);color:#FFF;display:flex;align-items:center;justify-content:center;">{SVG_WIFI}</span>
+                <span id="popover-label-wifi" class="label-md" style="color:inherit;">FTTH 5GHz</span>
+              </div>
+              <button id="popover-btn-settings" type="button" class="tmenu-row" style="margin-top:2px;"><span>Wi-Fi Settings…</span><span>›</span></button>
+            </div>
+
+            <!-- Authentic Tahoe 26 Modular Floating Liquid Glass Control Center (`frame_25_389.3s.png`) -->
+            <div id="menubar-cc-popover" class="hidden tahoe-cc-floating" role="dialog" aria-label="macOS Tahoe 26 Control Center">
+              <div class="tahoe-cc-top-grid">
+                <div class="tahoe-cc-left-col">
+                  <button id="cc-pill-wifi" type="button" class="cc-glass-module cc-pill-btn active-tint">
+                    <span class="cc-badge-circle">{SVG_WIFI}</span>
+                    <div class="dll-meta"><span style="font-size:11.5px;font-weight:700;">Wi-Fi</span><span id="cc-label-wifi" style="font-size:10px;opacity:0.86;">FTTH 5GHz</span></div>
+                  </button>
+                  <div class="tahoe-cc-orb-pair">
+                    <button id="cc-orb-bt" type="button" class="cc-glass-module cc-orb-btn white-active" title="Bluetooth">{SVG_BT}</button>
+                    <button id="cc-orb-glass" type="button" class="cc-glass-module cc-orb-btn white-active" title="Liquid Glass Windows">{SVG_SPARKLE}</button>
+                  </div>
+                </div>
+                <div class="cc-glass-module cc-now-card">
+                  <div class="row-between">
+                    <div class="cc-now-art">{SVG_LAYERS}</div>
+                    <span class="mono-sm" style="color:#FFF;opacity:0.8;font-size:10px;">Tahoe</span>
+                  </div>
+                  <div class="dll-meta">
+                    <span id="cc-preset-name" style="font-size:11.5px;font-weight:700;">Clear Glass</span>
+                    <span style="font-size:10px;opacity:0.8;">Liquid Refraction</span>
+                  </div>
+                  <div class="cc-now-controls">
+                    <button id="cc-preset-prev" type="button" class="cc-mini-ctrl">◀</button>
+                    <button id="cc-preset-next" type="button" class="cc-mini-ctrl">▶</button>
+                  </div>
+                </div>
+              </div>
+
+              <div class="tahoe-cc-top-grid">
+                <button id="cc-pill-focus" type="button" class="cc-glass-module cc-pill-btn">
+                  <span class="cc-badge-circle">{SVG_MOON}</span>
+                  <div class="dll-meta"><span style="font-size:11.5px;font-weight:700;">Focus</span><span id="cc-label-focus" style="font-size:10px;opacity:0.86;">Off</span></div>
+                </button>
+                <div class="tahoe-cc-orb-pair">
+                  <button id="cc-orb-dock" type="button" class="cc-glass-module cc-orb-btn active-tint" title="Toggle Dock">{SVG_DOCK}</button>
+                  <button id="cc-orb-mb" type="button" class="cc-glass-module cc-orb-btn active-tint" title="Transparent Menu Bar">{SVG_BAR}</button>
+                </div>
+              </div>
+
+              <div class="cc-glass-module cc-slider-capsule">
+                <div class="row-between"><span style="font-size:11px;font-weight:600;">Display · Blur</span><span id="cc-val-blur" class="mono-sm" style="color:#FFF;">28 px</span></div>
+                <input id="cc-slider-blur" type="range" min="4" max="48" value="28" class="tahoe-range">
+              </div>
+
+              <div class="cc-glass-module cc-slider-capsule">
+                <div class="row-between"><span style="font-size:11px;font-weight:600;">Sound · Opacity</span><span id="cc-val-opacity" class="mono-sm" style="color:#FFF;">58 %</span></div>
+                <input id="cc-slider-opacity" type="range" min="20" max="85" value="58" class="tahoe-range">
+              </div>
+
+              <div class="cc-bottom-orbs">
+                <button id="cc-orb-theme" type="button" class="cc-glass-module cc-orb-btn" title="Light / Dark Mode">◑</button>
+                <button id="cc-orb-icons" type="button" class="cc-glass-module cc-orb-btn" title="Cycle Icon Style">❖</button>
+                <button id="cc-orb-spot" type="button" class="cc-glass-module cc-orb-btn" title="Open Spotlight">{SVG_SEARCH}</button>
+                <button id="cc-orb-settings" type="button" class="cc-glass-module cc-orb-btn" title="System Settings">⚙</button>
+              </div>
+              <button id="cc-edit-controls" type="button" class="cc-glass-module cc-edit-pill">Edit Controls</button>
+            </div>
+
+            <!-- Authentic Tahoe 26 Liquid Glass Spotlight + 4 Orbs + Apps Grid (`t_395.0s` & `frame_02`) -->
+            <div id="preview-spotlight" class="hidden tahoe-spotlight-overlay">
+              <div class="spot-top-row">
+                <div class="spot-search-pill">
+                  {SVG_SEARCH}
+                  <input id="spot-input" type="text" placeholder="Spotlight Search">
+                </div>
+                <button type="button" data-spot-tab="apps" class="spot-orb active" title="Applications"><svg class="icon-svg icon-sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="7" height="7" rx="2"/><rect x="14" y="3" width="7" height="7" rx="2"/><rect x="3" y="14" width="7" height="7" rx="2"/><rect x="14" y="14" width="7" height="7" rx="2"/></svg></button>
+                <button type="button" data-spot-tab="files" class="spot-orb" title="Files"><svg class="icon-svg icon-sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"/></svg></button>
+                <button type="button" data-spot-tab="glass" class="spot-orb" title="Glass Controls"><svg class="icon-svg icon-sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polygon points="12 2 2 7 12 12 22 7 12 2"/><polyline points="2 12 12 17 22 12"/><polyline points="2 17 12 22 22 17"/></svg></button>
+                <button type="button" data-spot-tab="system" class="spot-orb" title="System">{SVG_TUNE}</button>
+              </div>
+              <div id="spot-apps-panel" class="spot-apps-panel">
+                <div class="row-between">
+                  <span id="spot-panel-title" class="label-sm" style="font-weight:700;color:#14181F;">Applications</span>
+                  <span class="mono-sm" style="opacity:0.65;">Enter / Click to Open</span>
+                </div>
+                <div id="spot-apps-grid" class="spot-apps-grid"></div>
+              </div>
+            </div>
+
+            <!-- Desktop Liquid Glass Widgets (`frame_01..28`, adapts to Default/Dark/Clear/Tinted!) -->
+            <div id="desktop-widgets" class="desktop-widgets">
+              <div class="d-widget w-cal">
+                <span style="font-size:9px;font-weight:700;color:#FF3B30;letter-spacing:0.4px;">JUNE</span>
+                <span style="font-size:26px;font-weight:700;line-height:26px;">12</span>
+                <span style="font-size:9.5px;opacity:0.72;">Thursday</span>
+              </div>
+              <div class="d-widget w-weather">
+                <span style="font-size:9.5px;font-weight:600;opacity:0.9;">Lake Tahoe</span>
+                <span style="font-size:24px;font-weight:500;line-height:24px;">72°</span>
+                <span style="font-size:9px;opacity:0.86;">Clear · Glass</span>
+              </div>
+            </div>
+
+            <!-- Auto-fit 6-App Tahoe 26 Floating Windows Area -->
             <div id="preview-windows-area" class="stage-windows">
-              <!-- 1. Tahoe Finder Window -->
-              <div id="preview-window" class="tahoe-app-window preview-window tahoe-glass-surface" style="border-radius:16px;">
+              <!-- 1. Tahoe 26 Finder Window (`frame_01`) -->
+              <div id="preview-window" class="tahoe-app-window preview-window tahoe-glass-surface" style="border-radius:20px;">
                 <div class="win-titlebar">
                   <div class="traffic-lights">
-                    <button id="btn-preview-close" type="button" class="tl tl-r" title="Close Tahoe Workspace" aria-label="Close Tahoe Workspace">×</button>
-                    <button id="btn-preview-minimize" type="button" class="tl tl-y" title="Minimize to Dock (Magic Lamp)" aria-label="Minimize Tahoe Workspace">−</button>
-                    <button id="btn-preview-maximize" type="button" class="tl tl-g" title="Maximize / Restore Tahoe Workspace" aria-label="Maximize or Restore Tahoe Workspace">+</button>
+                    <button id="btn-preview-close" type="button" class="tl tl-r" title="Close">×</button>
+                    <button id="btn-preview-minimize" type="button" class="tl tl-y" title="Minimize (Genie)">−</button>
+                    <button id="btn-preview-maximize" type="button" class="tl tl-g" title="Zoom">+</button>
                   </div>
-                  <span class="truncate">Tahoe Workspace</span>
-                  <svg class="icon-svg icon-sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="7"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
+                  <div class="tahoe-toolbar-pill"><span>‹ ›</span><strong>Applications</strong></div>
+                  <div class="tahoe-toolbar-pill">{SVG_SEARCH}</div>
                 </div>
                 <div class="win-body">
                   <div class="win-sidebar">
                     <span class="sb-heading">Favorites</span>
-                    <div class="sb-item active"><span class="text-primary">▸</span><span>Projects</span></div>
-                    <div class="sb-item"><span>›_</span><span>Rust Crates</span></div>
-                    <div class="sb-item"><span>⊞</span><span>Hook DLLs</span></div>
+                    <div class="sb-item active"><span>✦</span><span>Applications</span></div>
+                    <div class="sb-item"><span>▢</span><span>Desktop</span></div>
+                    <div class="sb-item"><span>↓</span><span>Downloads</span></div>
+                    <div class="sb-item"><span>◈</span><span>Crates</span></div>
                   </div>
                   <div class="win-content">
-                    <div class="row-between"><span class="title-md truncate" style="color:inherit;">glassforge-win11</span><span class="mono-sm">Cargo.toml</span></div>
+                    <div class="row-between"><span class="title-md truncate" style="color:inherit;">GlassForge 26</span><span class="mono-sm">ABI v3</span></div>
                     <div class="crate-grid">
                       <div class="crate-tile">
                         <span class="text-primary">{SVG_MEM}</span>
-                        <div style="min-width:0;"><span class="crate-name truncate">dwm_glass</span><span id="preview-dwm-ms" class="crate-sub">0.8 ms</span></div>
+                        <div style="min-width:0;"><span class="crate-name truncate">dwm_glass</span><span id="preview-dwm-ms" class="crate-sub">0.2 ms</span></div>
                       </div>
                       <div class="crate-tile">
                         <span class="text-secondary">{SVG_DOCK}</span>
-                        <div style="min-width:0;"><span class="crate-name truncate">tahoe_dock</span><span class="crate-sub">144 Hz</span></div>
+                        <div style="min-width:0;"><span class="crate-name truncate">tahoe_dock</span><span class="crate-sub">60 FPS</span></div>
+                      </div>
+                      <div class="crate-tile">
+                        <span class="text-primary">{SVG_BAR}</span>
+                        <div style="min-width:0;"><span class="crate-name truncate">menubar</span><span class="crate-sub">0.1 ms</span></div>
+                      </div>
+                      <div class="crate-tile">
+                        <span class="text-primary">{SVG_SPARKLE}</span>
+                        <div style="min-width:0;"><span class="crate-name truncate">tahoe_wave</span><span class="crate-sub">Liquid</span></div>
                       </div>
                     </div>
                   </div>
                 </div>
               </div>
 
-              <!-- 2. Rust Terminal Window -->
-              <div id="preview-window-terminal" class="tahoe-app-window preview-window tahoe-glass-surface" style="border-radius:16px;">
+              <!-- 2. Safari Window (`frame_03`) -->
+              <div id="preview-window-safari" class="tahoe-app-window preview-window tahoe-glass-surface" style="border-radius:20px;">
                 <div class="win-titlebar">
                   <div class="traffic-lights">
-                    <button id="btn-preview-close-terminal" type="button" class="tl tl-r" title="Close Rust Terminal" aria-label="Close Rust Terminal">×</button>
-                    <button id="btn-preview-minimize-terminal" type="button" class="tl tl-y" title="Minimize Rust Terminal (Magic Lamp)" aria-label="Minimize Rust Terminal">−</button>
-                    <button id="btn-preview-maximize-terminal" type="button" class="tl tl-g" title="Maximize / Restore Rust Terminal" aria-label="Maximize or Restore Rust Terminal">+</button>
+                    <button id="btn-preview-close-safari" type="button" class="tl tl-r" title="Close">×</button>
+                    <button id="btn-preview-minimize-safari" type="button" class="tl tl-y" title="Minimize (Genie)">−</button>
+                    <button id="btn-preview-maximize-safari" type="button" class="tl tl-g" title="Zoom">+</button>
                   </div>
-                  <span class="truncate">Rust Terminal</span>
+                  <div class="url-bar truncate" style="flex:1;max-width:190px;">apple.com/macos/tahoe</div>
+                  <div class="tahoe-toolbar-pill">+</div>
+                </div>
+                <div class="win-pane">
+                  <span class="title-md truncate" style="color:inherit;">Liquid Glass Design</span>
+                  <span class="body-sm">Optical refraction, transparent borderless Menu Bar, modular Control Center &amp; silky Genie warp.</span>
+                  <div class="crate-grid" style="margin-top:4px;">
+                    <div class="crate-tile">
+                      <span class="text-primary">{SVG_TUNE}</span>
+                      <div style="min-width:0;"><span class="crate-name truncate">Control Center</span><span class="crate-sub">Modular</span></div>
+                    </div>
+                    <div class="crate-tile">
+                      <span class="text-primary">{SVG_SEARCH}</span>
+                      <div style="min-width:0;"><span class="crate-name truncate">Spotlight 26</span><span class="crate-sub">4 Orbs</span></div>
+                    </div>
+                  </div>
+                </div>
+              </div>
+
+              <!-- 3. Rust Terminal Window (`t_416.0s`) -->
+              <div id="preview-window-terminal" class="hidden tahoe-app-window preview-window tahoe-glass-surface" style="border-radius:20px;">
+                <div class="win-titlebar">
+                  <div class="traffic-lights">
+                    <button id="btn-preview-close-terminal" type="button" class="tl tl-r" title="Close">×</button>
+                    <button id="btn-preview-minimize-terminal" type="button" class="tl tl-y" title="Minimize (Genie)">−</button>
+                    <button id="btn-preview-maximize-terminal" type="button" class="tl tl-g" title="Zoom">+</button>
+                  </div>
+                  <span class="truncate">glassforge — zsh</span>
                   <span class="mono-sm" style="opacity:0.75;">pwsh</span>
                 </div>
                 <div class="term-body">
-                  <span class="text-primary truncate">$ cargo build --release</span>
-                  <span class="truncate" style="opacity:0.75;">Compiling glassforge v2.0.1</span>
-                  <span class="truncate">dwm_glass.dll · 0.8 ms</span>
-                  <span class="truncate">tahoe_dock.dll · 0.3 ms</span>
-                  <span class="text-primary truncate">Magic Lamp mesh armed (144 Hz)</span>
+                  <span style="color:#409CFF;">$ cargo build --release</span>
+                  <span style="opacity:0.78;">Compiling glassforge v2.1.0 (Tahoe 26)</span>
+                  <span>dwm_glass.dll · specular rim active</span>
+                  <span>tahoe_dock.dll · bilinear Genie armed</span>
+                  <span style="color:#30D158;">menubar_hook.dll · transparent bar live</span>
                 </div>
               </div>
 
-              <!-- 3. Safari Window (Opened from Dock) -->
-              <div id="preview-window-safari" class="hidden tahoe-app-window preview-window tahoe-glass-surface" style="border-radius:16px;">
+              <!-- 4. Notes Window -->
+              <div id="preview-window-notes" class="hidden tahoe-app-window preview-window tahoe-glass-surface" style="border-radius:20px;">
                 <div class="win-titlebar">
                   <div class="traffic-lights">
-                    <button id="btn-preview-close-safari" type="button" class="tl tl-r" title="Close Safari" aria-label="Close Safari">×</button>
-                    <button id="btn-preview-minimize-safari" type="button" class="tl tl-y" title="Minimize Safari (Magic Lamp)" aria-label="Minimize Safari">−</button>
-                    <button id="btn-preview-maximize-safari" type="button" class="tl tl-g" title="Maximize / Restore Safari" aria-label="Maximize or Restore Safari">+</button>
-                  </div>
-                  <span class="truncate">Safari</span>
-                  <svg class="icon-svg icon-sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="9"/><polygon points="16.24 7.76 14.12 14.12 7.76 16.24 9.88 9.88 16.24 7.76"/></svg>
-                </div>
-                <div class="win-pane">
-                  <div class="url-bar truncate">glassforge.dev/tahoe-docs</div>
-                  <span class="title-md truncate" style="color:inherit;">Liquid Glass DWM Spec</span>
-                  <span class="body-sm">Acrylic shader pipeline active at 144 Hz with specular edge highlight.</span>
-                </div>
-              </div>
-
-              <!-- 4. Notes Window (Opened from Dock) -->
-              <div id="preview-window-notes" class="hidden tahoe-app-window preview-window tahoe-glass-surface" style="border-radius:16px;">
-                <div class="win-titlebar">
-                  <div class="traffic-lights">
-                    <button id="btn-preview-close-notes" type="button" class="tl tl-r" title="Close Notes" aria-label="Close Notes">×</button>
-                    <button id="btn-preview-minimize-notes" type="button" class="tl tl-y" title="Minimize Notes (Magic Lamp)" aria-label="Minimize Notes">−</button>
-                    <button id="btn-preview-maximize-notes" type="button" class="tl tl-g" title="Maximize / Restore Notes" aria-label="Maximize or Restore Notes">+</button>
+                    <button id="btn-preview-close-notes" type="button" class="tl tl-r" title="Close">×</button>
+                    <button id="btn-preview-minimize-notes" type="button" class="tl tl-y" title="Minimize (Genie)">−</button>
+                    <button id="btn-preview-maximize-notes" type="button" class="tl tl-g" title="Zoom">+</button>
                   </div>
                   <span class="truncate">Notes</span>
-                  <span class="mono-sm" style="opacity:0.75;">md</span>
+                  <span class="mono-sm" style="opacity:0.75;">Tahoe 26</span>
                 </div>
                 <div class="win-pane">
-                  <span class="title-md truncate" style="color:inherit;">Release Checklist</span>
-                  <span class="body-sm truncate">• Auto-fit desktop windows</span>
-                  <span class="body-sm truncate">• Magic Lamp Dock funnel</span>
-                  <span class="body-sm truncate">• Win11 24H2 tray bridge</span>
+                  <span class="title-md truncate" style="color:inherit;">Tahoe 26 Checklist</span>
+                  <span class="body-sm truncate">• Transparent borderless Menu Bar</span>
+                  <span class="body-sm truncate">• Modular Floating Control Center</span>
+                  <span class="body-sm truncate">• 4 Icon Styles &amp; Spotlight Orbs</span>
                 </div>
               </div>
 
-              <!-- 5. Interactive System Settings Window (Opened from Dock or Menu Bar) -->
-              <div id="preview-window-settings" class="hidden tahoe-app-window preview-window tahoe-glass-surface" style="border-radius:16px;">
+              <!-- 5. Interactive System Settings Window (`frame_15`, `frame_17`) -->
+              <div id="preview-window-settings" class="hidden tahoe-app-window preview-window tahoe-glass-surface" style="border-radius:20px;">
                 <div class="win-titlebar">
                   <div class="traffic-lights">
-                    <button id="btn-preview-close-settings" type="button" class="tl tl-r" title="Close System Settings" aria-label="Close System Settings">×</button>
-                    <button id="btn-preview-minimize-settings" type="button" class="tl tl-y" title="Minimize System Settings (Magic Lamp)" aria-label="Minimize System Settings">−</button>
-                    <button id="btn-preview-maximize-settings" type="button" class="tl tl-g" title="Maximize / Restore System Settings" aria-label="Maximize or Restore System Settings">+</button>
+                    <button id="btn-preview-close-settings" type="button" class="tl tl-r" title="Close">×</button>
+                    <button id="btn-preview-minimize-settings" type="button" class="tl tl-y" title="Minimize (Genie)">−</button>
+                    <button id="btn-preview-maximize-settings" type="button" class="tl tl-g" title="Zoom">+</button>
                   </div>
                   <span class="truncate">System Settings</span>
-                  <span class="mono-sm" style="opacity:0.75;">Tahoe</span>
+                  <span class="mono-sm" style="opacity:0.75;">Tahoe 26</span>
                 </div>
                 <div class="win-pane" style="padding:8px;">
-                  <div class="settings-tabs" role="tablist" aria-label="System Settings categories">
-                    <button id="settings-tab-wifi" data-settings-tab="wifi" type="button" role="tab" aria-selected="true" class="settings-tab-btn active">Wi-Fi</button>
-                    <button id="settings-tab-bluetooth" data-settings-tab="bluetooth" type="button" role="tab" aria-selected="false" class="settings-tab-btn">Bluetooth</button>
-                    <button id="settings-tab-sound" data-settings-tab="sound" type="button" role="tab" aria-selected="false" class="settings-tab-btn">Sound</button>
-                    <button id="settings-tab-dock" data-settings-tab="dock" type="button" role="tab" aria-selected="false" class="settings-tab-btn">Dock</button>
+                  <div class="settings-tabs" role="tablist">
+                    <button data-settings-tab="appearance" type="button" class="settings-tab-btn active">Appearance</button>
+                    <button data-settings-tab="menubar" type="button" class="settings-tab-btn">Menu Bar</button>
+                    <button data-settings-tab="dock" type="button" class="settings-tab-btn">Dock</button>
+                    <button data-settings-tab="sound" type="button" class="settings-tab-btn">Sound</button>
                   </div>
-
-                  <div id="settings-panel-wifi" class="settings-panel">
+                  <div id="settings-panel-appearance" class="settings-panel">
                     <div class="settings-row">
-                      <div class="dll-meta"><span class="label-sm" style="color:inherit;font-weight:600;">Wi-Fi</span><span id="settings-wifi-status" class="mono-sm text-primary truncate">Studio 6E · 1.2 Gbps</span></div>
-                      <button id="settings-toggle-wifi" type="button" role="switch" aria-checked="true" class="switch-btn switch-sm"><span class="switch-thumb"></span></button>
+                      <span class="label-sm" style="color:inherit;font-weight:600;">Icon &amp; Widget Style</span>
+                      <span id="settings-icon-style-val" class="mono-sm text-primary">Default</span>
                     </div>
                     <div class="settings-row">
-                      <span class="body-sm truncate">Known Network: Studio 6E</span>
-                      <span class="mono-sm body-sm">WPA3</span>
-                    </div>
-                  </div>
-
-                  <div id="settings-panel-bluetooth" class="settings-panel hidden">
-                    <div class="settings-row">
-                      <div class="dll-meta"><span class="label-sm" style="color:inherit;font-weight:600;">Bluetooth</span><span id="settings-bt-status" class="mono-sm text-primary truncate">Connected · 2 devices</span></div>
-                      <button id="settings-toggle-bluetooth" type="button" role="switch" aria-checked="true" class="switch-btn switch-sm"><span class="switch-thumb"></span></button>
-                    </div>
-                    <div class="settings-row">
-                      <span class="body-sm truncate">AirPods Pro 2 · Magic Trackpad</span>
-                      <span id="settings-bt-badge" class="mono-sm text-primary">Active</span>
+                      <span class="label-sm" style="color:inherit;font-weight:600;">Wallpaper Tinting</span>
+                      <span class="mono-sm text-primary">Active</span>
                     </div>
                   </div>
-
+                  <div id="settings-panel-menubar" class="settings-panel hidden">
+                    <div class="settings-row">
+                      <span class="label-sm" style="color:inherit;font-weight:600;">Transparent Menu Bar</span>
+                      <span id="settings-mb-mode-val" class="mono-sm text-primary">Tahoe Clear</span>
+                    </div>
+                    <div class="settings-row">
+                      <span class="label-sm" style="color:inherit;font-weight:600;">Spotlight &amp; Control Center</span>
+                      <span class="mono-sm text-primary">Enabled</span>
+                    </div>
+                  </div>
+                  <div id="settings-panel-dock" class="settings-panel hidden">
+                    <div class="settings-row">
+                      <span class="label-sm" style="color:inherit;font-weight:600;">Magnification Wave</span>
+                      <span class="mono-sm text-primary">Dynamic Pill</span>
+                    </div>
+                    <div class="settings-row">
+                      <span class="label-sm" style="color:inherit;font-weight:600;">Minimize Animation</span>
+                      <span class="mono-sm body-sm">Genie Effect</span>
+                    </div>
+                  </div>
                   <div id="settings-panel-sound" class="settings-panel hidden">
                     <div class="settings-row" style="flex-direction:column;align-items:stretch;">
                       <div class="row-between">
                         <span class="label-sm" style="color:inherit;font-weight:600;">Output Volume</span>
-                        <div class="row-gap-xs">
-                          <span id="settings-sound-val" class="mono-sm text-primary">72 %</span>
-                          <button id="settings-toggle-mute" type="button" class="btn btn-soft btn-xs"><span id="settings-mute-label">Mute</span></button>
-                        </div>
+                        <span id="settings-sound-val" class="mono-sm text-primary">72 %</span>
                       </div>
                       <input id="settings-slider-volume" type="range" min="0" max="100" value="72">
-                    </div>
-                    <div class="settings-row">
-                      <span class="body-sm truncate">Output: Studio Speakers</span>
-                      <span class="mono-sm body-sm">24-bit</span>
-                    </div>
-                  </div>
-
-                  <div id="settings-panel-dock" class="settings-panel hidden">
-                    <div class="settings-row">
-                      <span class="label-sm" style="color:inherit;font-weight:600;">Desktop &amp; Dock</span>
-                      <span class="mono-sm text-primary">Auto-hide</span>
-                    </div>
-                    <div class="settings-row">
-                      <span class="label-sm" style="color:inherit;font-weight:600;">Minimize Effect</span>
-                      <span class="mono-sm body-sm">Magic Lamp</span>
                     </div>
                   </div>
                 </div>
               </div>
 
-              <!-- 6. GlassForge Daemon Window (Opened from Dock) -->
-              <div id="preview-window-glassforge" class="hidden tahoe-app-window preview-window tahoe-glass-surface" style="border-radius:16px;">
+              <!-- 6. GlassForge Window -->
+              <div id="preview-window-glassforge" class="hidden tahoe-app-window preview-window tahoe-glass-surface" style="border-radius:20px;">
                 <div class="win-titlebar">
                   <div class="traffic-lights">
-                    <button id="btn-preview-close-glassforge" type="button" class="tl tl-r" title="Close GlassForge Daemon" aria-label="Close GlassForge Daemon">×</button>
-                    <button id="btn-preview-minimize-glassforge" type="button" class="tl tl-y" title="Minimize GlassForge Daemon (Magic Lamp)" aria-label="Minimize GlassForge Daemon">−</button>
-                    <button id="btn-preview-maximize-glassforge" type="button" class="tl tl-g" title="Maximize / Restore GlassForge Daemon" aria-label="Maximize or Restore GlassForge Daemon">+</button>
+                    <button id="btn-preview-close-glassforge" type="button" class="tl tl-r" title="Close">×</button>
+                    <button id="btn-preview-minimize-glassforge" type="button" class="tl tl-y" title="Minimize (Genie)">−</button>
+                    <button id="btn-preview-maximize-glassforge" type="button" class="tl tl-g" title="Zoom">+</button>
                   </div>
                   <span class="truncate">GlassForge</span>
                   <span class="text-primary">{SVG_LAYERS}</span>
                 </div>
                 <div class="win-pane">
-                  <span class="mono-sm text-primary truncate">Rust · Native DWM · v2.0.1</span>
-                  <span class="body-sm truncate">3/3 x64 Hook DLLs active · 0 bottom strip</span>
-                </div>
-              </div>
-
-              <!-- Single Mode: Control Center Widget -->
-              <div id="preview-control-center" class="hidden preview-cc tahoe-glass-surface" style="border-radius:16px;">
-                <div class="row-between">
-                  <span class="label-md" style="color:inherit;">Control Center</span>
-                  <span class="dll-chip">DWM OK</span>
-                </div>
-                <div class="cc-tiles-3">
-                  <button id="cc-btn-wifi" type="button" class="cc-tile-btn" title="Adjust Wi-Fi in System Settings"><span id="cc-icon-wifi" class="text-primary">{SVG_WIFI}</span><span id="cc-label-wifi" class="truncate">Studio 6E</span></button>
-                  <button id="cc-btn-bluetooth" type="button" class="cc-tile-btn" title="Adjust Bluetooth in System Settings"><span id="cc-icon-bluetooth" class="text-primary">{SVG_BT}</span><span id="cc-label-bluetooth" class="truncate">Connected</span></button>
-                  <button id="cc-btn-sound" type="button" class="cc-tile-btn" title="Adjust Sound in System Settings"><span id="cc-icon-sound" class="text-primary">{SVG_VOL}</span><span id="cc-label-sound" class="truncate">72 %</span></button>
-                </div>
-                <div class="cc-meter">
-                  <div class="row-between"><span class="label-sm" style="color:inherit;">Display Refraction</span><span id="preview-refraction-val" class="mono-sm">28 px</span></div>
-                  <div class="meter-track"><div id="preview-refraction-bar" class="meter-fill" style="width:58%;"></div></div>
+                  <span class="mono-sm text-primary truncate">Rust · Native Win32 · v2.1.0</span>
+                  <span class="body-sm truncate">3/3 x64 Hook DLLs · Tahoe 26 Liquid Glass</span>
                 </div>
               </div>
             </div>
 
-            <!-- Simulated Classic macOS Dock (6 interactive apps + Trash) -->
+            <!-- Authentic macOS Tahoe 26 Floating Liquid Glass Dock -->
             <div id="preview-dock-wrapper" class="dock-wrap-bottom-float">
               <div id="preview-dock" class="preview-dock tahoe-glass-surface">
-                <button id="dock-icon-finder" type="button" class="dock-slot-btn" title="Open / Minimize Tahoe Workspace">
+                <button id="dock-icon-finder" type="button" class="dock-slot-btn">
+                  <span class="dock-tip">Finder</span>
                   <div class="classic-dock-icon d-finder"><svg class="icon-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"/></svg></div>
                   <span id="dock-dot-finder" class="dock-dot"></span>
                 </button>
-                <button id="dock-icon-safari" type="button" class="dock-slot-btn" title="Open / Minimize Safari">
+                <button id="dock-icon-safari" type="button" class="dock-slot-btn">
+                  <span class="dock-tip">Safari</span>
                   <div class="classic-dock-icon d-safari"><svg class="icon-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="9"/><polygon points="16.24 7.76 14.12 14.12 7.76 16.24 9.88 9.88 16.24 7.76"/></svg></div>
-                  <span id="dock-dot-safari" class="dock-dot off"></span>
+                  <span id="dock-dot-safari" class="dock-dot"></span>
                 </button>
-                <button id="dock-icon-terminal" type="button" class="dock-slot-btn" title="Open / Minimize Rust Terminal">
+                <button id="dock-icon-terminal" type="button" class="dock-slot-btn">
+                  <span class="dock-tip">Terminal</span>
                   <div class="classic-dock-icon d-term"><svg class="icon-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="4 17 10 11 4 5"/><line x1="12" y1="19" x2="20" y2="19"/></svg></div>
-                  <span id="dock-dot-terminal" class="dock-dot"></span>
+                  <span id="dock-dot-terminal" class="dock-dot off"></span>
                 </button>
-                <button id="dock-icon-notes" type="button" class="dock-slot-btn" title="Open / Minimize Notes">
+                <button id="dock-icon-notes" type="button" class="dock-slot-btn">
+                  <span class="dock-tip">Notes</span>
                   <div class="classic-dock-icon d-notes"><svg class="icon-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="8" y1="13" x2="16" y2="13"/><line x1="8" y1="17" x2="13" y2="17"/></svg></div>
                   <span id="dock-dot-notes" class="dock-dot off"></span>
                 </button>
-                <button id="dock-icon-settings" type="button" class="dock-slot-btn" title="Open / Minimize System Settings">
+                <button id="dock-icon-settings" type="button" class="dock-slot-btn">
+                  <span class="dock-tip">System Settings</span>
                   <div class="classic-dock-icon d-settings"><svg class="icon-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09a1.65 1.65 0 0 0-1-1.51 1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09a1.65 1.65 0 0 0 1.51-1 1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33h.01a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82v.01a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg></div>
                   <span id="dock-dot-settings" class="dock-dot off"></span>
                 </button>
                 <div id="preview-dock-separator" class="dock-sep-v"></div>
-                <button id="dock-icon-glassforge" type="button" class="dock-slot-btn" title="Open / Minimize GlassForge Daemon">
-                  <div id="preview-dock-glassforge-icon" class="classic-dock-icon d-glassforge"><svg class="icon-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polygon points="12 2 2 7 12 12 22 7 12 2"/><polyline points="2 12 12 17 22 12"/><polyline points="2 17 12 22 22 17"/></svg></div>
+                <button id="dock-icon-glassforge" type="button" class="dock-slot-btn">
+                  <span class="dock-tip">GlassForge</span>
+                  <div class="classic-dock-icon d-glassforge"><svg class="icon-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polygon points="12 2 2 7 12 12 22 7 12 2"/><polyline points="2 12 12 17 22 12"/><polyline points="2 17 12 22 22 17"/></svg></div>
                   <span id="dock-dot-glassforge" class="dock-dot off"></span>
                 </button>
-                <div class="dock-slot-btn" title="Trash">
+                <div class="dock-slot-btn">
+                  <span class="dock-tip">Trash</span>
                   <div class="classic-dock-icon d-trash"><svg class="icon-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="3 6 5 6 21 6"/><path d="M19 6l-1 14H6L5 6"/><path d="M10 11v6"/><path d="M14 11v6"/></svg></div>
                   <span class="dock-dot off"></span>
                 </div>
@@ -493,27 +602,27 @@ pub fn build_studio_html() -> String {
             <input id="slider-blur" type="range" min="4" max="48" value="28" step="1">
           </label>
           <label class="slider-card">
-            <div class="slider-head"><span class="label-md">Window Corner Radius</span><span id="val-radius" class="slider-val">16 px</span></div>
-            <input id="slider-radius" type="range" min="8" max="24" value="16" step="4">
+            <div class="slider-head"><span class="label-md">Window Corner Radius</span><span id="val-radius" class="slider-val">20 px</span></div>
+            <input id="slider-radius" type="range" min="8" max="28" value="20" step="2">
           </label>
           <label class="slider-card">
-            <div class="slider-head"><span class="label-md">Glass Tint Opacity</span><span id="val-opacity" class="slider-val">64 %</span></div>
-            <input id="slider-opacity" type="range" min="20" max="85" value="64" step="1">
+            <div class="slider-head"><span class="label-md">Glass Tint Opacity</span><span id="val-opacity" class="slider-val">58 %</span></div>
+            <input id="slider-opacity" type="range" min="20" max="85" value="58" step="1">
           </label>
         </div>
 
-        <!-- Dock Customization & Theme Settings Row -->
+        <!-- Dock Customization & Tahoe 26 Appearance Row -->
         <div class="grid-2">
-          <!-- Card 1: macOS Dock Customization -->
+          <!-- Card 1: Desktop & Dock -->
           <article class="card card-compact">
             <header class="card-header-center">
-              <div class="row-gap-sm text-primary">{SVG_DOCK}<h2 class="title-md">macOS Dock Customization</h2></div>
+              <div class="row-gap-sm text-primary">{SVG_DOCK}<h2 class="title-md">Desktop &amp; Dock</h2></div>
               <a href="#" data-nav="dll-dock" class="mono-sm body-sm" style="text-decoration:none;">tahoe_dock.dll →</a>
             </header>
 
             <label class="section-stack" style="gap:4px;">
-              <div class="slider-head"><span class="label-md">Icon Size</span><span id="val-dock-size" class="slider-val">40 px</span></div>
-              <input id="slider-dock-size" type="range" min="32" max="52" value="40" step="2">
+              <div class="slider-head"><span class="label-md">Dock Icon Size</span><span id="val-dock-size" class="slider-val">44 px</span></div>
+              <input id="slider-dock-size" type="range" min="32" max="56" value="44" step="2">
             </label>
 
             <div class="row-between">
@@ -529,17 +638,17 @@ pub fn build_studio_html() -> String {
               <span class="label-md">Minimize Effect</span>
               <div class="row-gap-xs">
                 <div class="seg-group" role="group" aria-label="Minimize effect">
-                  <button type="button" data-min-effect="magic-lamp" class="seg-btn min-effect-btn active">Magic Lamp</button>
+                  <button type="button" data-min-effect="magic-lamp" class="seg-btn min-effect-btn active">Genie Effect</button>
                   <button type="button" data-min-effect="scale" class="seg-btn min-effect-btn">Scale</button>
                 </div>
-                <button id="btn-test-minimize" type="button" class="btn btn-soft btn-xs text-primary"><span id="btn-test-minimize-label">Minimize</span></button>
+                <button id="btn-test-minimize" type="button" class="btn btn-soft btn-xs text-primary"><span id="btn-test-minimize-label">Test</span></button>
               </div>
             </div>
 
             <div class="grid-2" style="align-items:center;">
               <label class="section-stack" style="gap:4px;">
-                <div class="slider-head"><span class="label-sm">Minimize Duration</span><span id="val-min-duration" class="slider-val">460 ms</span></div>
-                <input id="slider-min-duration" type="range" min="240" max="800" value="460" step="20">
+                <div class="slider-head"><span class="label-sm">Duration</span><span id="val-min-duration" class="slider-val">440 ms</span></div>
+                <input id="slider-min-duration" type="range" min="240" max="800" value="440" step="20">
               </label>
               <div class="section-stack" style="gap:4px;">
                 <span class="label-sm">Curve Easing</span>
@@ -557,24 +666,24 @@ pub fn build_studio_html() -> String {
                 <button id="switch-magnify" type="button" role="switch" aria-checked="true" class="switch-btn switch-sm"><span class="switch-thumb"></span></button>
               </label>
               <label class="row-between" style="cursor:pointer;">
-                <span class="label-sm" style="color:var(--on-surface);">Auto-hide</span>
-                <button id="switch-autohide" type="button" role="switch" aria-checked="true" class="switch-btn switch-sm"><span class="switch-thumb"></span></button>
+                <span class="label-sm" style="color:var(--on-surface);">Auto-hide Dock</span>
+                <button id="switch-autohide" type="button" role="switch" aria-checked="false" class="switch-btn switch-sm"><span class="switch-thumb"></span></button>
               </label>
             </div>
           </article>
 
-          <!-- Card 2: Theme & Appearance -->
+          <!-- Card 2: macOS Tahoe 26 Appearance (`frame_15_236.7s.png`) -->
           <article class="card card-compact">
             <header class="card-header-center">
               <div class="row-gap-sm text-primary">
-                <svg class="icon-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="13.5" cy="6.5" r="0.5" fill="currentColor"/><circle cx="17.5" cy="10.5" r="0.5" fill="currentColor"/><circle cx="8.5" cy="7.5" r="0.5" fill="currentColor"/><circle cx="6.5" cy="12.5" r="0.5" fill="currentColor"/><path d="M12 2C6.5 2 2 6.5 2 12s4.5 10 10 10c.926 0 1.648-.746 1.648-1.688 0-.437-.18-.835-.437-1.125-.29-.289-.438-.652-.438-1.125a1.64 1.64 0 0 1 1.668-1.668h1.996c3.051 0 5.555-2.503 5.555-5.554C21.965 6.012 17.461 2 12 2z"/></svg>
-                <h2 class="title-md">Theme &amp; Appearance</h2>
+                <svg class="icon-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="9"/><path d="M12 3v18"/></svg>
+                <h2 class="title-md">Tahoe 26 Appearance</h2>
               </div>
-              <span class="mono-sm body-sm">Win32 DWM Theme</span>
+              <span class="mono-sm body-sm">Live Sync</span>
             </header>
 
             <div class="row-between">
-              <span class="label-md">Appearance</span>
+              <span class="label-md">Theme</span>
               <div class="seg-group" role="group" aria-label="Appearance mode">
                 <button type="button" data-theme-mode="light" class="seg-btn theme-mode-btn active">Light</button>
                 <button type="button" data-theme-mode="dark" class="seg-btn theme-mode-btn">Dark</button>
@@ -583,26 +692,45 @@ pub fn build_studio_html() -> String {
             </div>
 
             <div class="row-between">
-              <span class="label-md">System Accent</span>
+              <span class="label-md">Theme Color</span>
               <div class="swatch-row" role="group" aria-label="System accent color">
-                <button type="button" data-accent="emerald" title="Tahoe Emerald" class="accent-swatch sw-emerald active"></button>
-                <button type="button" data-accent="amber" title="Burnt Amber" class="accent-swatch sw-amber"></button>
-                <button type="button" data-accent="berry" title="Sierra Berry" class="accent-swatch sw-berry"></button>
+                <button type="button" data-accent="blue" title="Tahoe Blue" class="accent-swatch sw-blue active"></button>
+                <button type="button" data-accent="emerald" title="Tahoe Emerald" class="accent-swatch sw-emerald"></button>
+                <button type="button" data-accent="purple" title="Sierra Purple" class="accent-swatch sw-purple"></button>
+                <button type="button" data-accent="pink" title="Rose Pink" class="accent-swatch sw-pink"></button>
+                <button type="button" data-accent="amber" title="Sunset Orange" class="accent-swatch sw-amber"></button>
                 <button type="button" data-accent="graphite" title="Graphite" class="accent-swatch sw-graphite"></button>
               </div>
             </div>
 
-            <div class="divider-top">
-              <label class="row-between" style="cursor:pointer;">
-                <span class="label-sm" style="color:var(--on-surface);">Reduce Transparency (Contrast Boost)</span>
-                <button id="switch-reduce-transparency" type="button" role="switch" aria-checked="false" class="switch-btn switch-sm"><span class="switch-thumb"></span></button>
-              </label>
+            <!-- 4 Tahoe 26 Icon & Widget Styles (`frame_15`, `t_240.0s`, `t_250.0s`) -->
+            <div class="section-stack" style="gap:5px;">
+              <span class="label-md">Icon &amp; Widget Style</span>
+              <div class="icon-style-grid" role="group" aria-label="Icon style">
+                <button type="button" data-icon-style="default" class="icon-style-btn active"><span class="is-preview is-default">✦</span><span>Default</span></button>
+                <button type="button" data-icon-style="dark" class="icon-style-btn"><span class="is-preview is-dark">✦</span><span>Dark</span></button>
+                <button type="button" data-icon-style="clear" class="icon-style-btn"><span class="is-preview is-clear">✦</span><span>Clear</span></button>
+                <button type="button" data-icon-style="tinted" class="icon-style-btn"><span class="is-preview is-tinted">✦</span><span>Tinted</span></button>
+              </div>
+            </div>
+
+            <div class="row-between divider-top">
+              <span class="label-sm" style="color:var(--on-surface);">Menu Bar Style</span>
+              <div class="seg-group" role="group" aria-label="Menu bar transparency">
+                <button type="button" data-mb-trans="true" class="seg-btn mb-trans-btn active">Tahoe Clear</button>
+                <button type="button" data-mb-trans="false" class="seg-btn mb-trans-btn">Frosted</button>
+              </div>
+            </div>
+
+            <div class="row-between">
+              <span class="label-sm" style="color:var(--on-surface);">Reduce Transparency</span>
+              <button id="switch-reduce-transparency" type="button" role="switch" aria-checked="false" class="switch-btn switch-sm"><span class="switch-thumb"></span></button>
             </div>
 
             <div class="service-box" style="margin-top:auto;">
               <div class="dll-meta">
-                <span class="label-md">Global Hotkeys Active</span>
-                <span class="mono-sm body-sm">Ctrl+Alt+G (Studio) · Ctrl+Alt+Shift+R (Restore)</span>
+                <span class="label-sm" style="color:var(--on-surface);font-weight:600;">Global Hotkeys</span>
+                <span class="mono-sm body-sm">Ctrl+Alt+G (Studio) · Ctrl+Alt+Space (Spotlight) · Ctrl+Alt+Shift+R (Restore)</span>
               </div>
             </div>
           </article>
@@ -614,7 +742,7 @@ pub fn build_studio_html() -> String {
 "##));
 
     // =========================================================================
-    // VIEW 2: dwm_glass.dll DETAIL (glassforge_dwm_glass.dll_detail)
+    // VIEW 2: dwm_glass.dll DETAIL
     // =========================================================================
     html.push_str(&format!(r##"
 <div id="view-dll-dwm" class="view-page">
@@ -626,13 +754,13 @@ pub fn build_studio_html() -> String {
         <div class="brand-text">
           <div class="brand-title-row">
             <h1 class="brand-title">dwm_glass.dll</h1>
-            <span class="env-pill">v2.0.1 · x64</span>
+            <span class="env-pill">v2.1.0 · x64</span>
           </div>
-          <p class="brand-subtitle">DirectComposition blur pass &amp; Tahoe specular rim compositor hook</p>
+          <p class="brand-subtitle">DirectComposition blur pass &amp; Tahoe 26 specular rim compositor hook</p>
         </div>
       </div>
       <div class="header-actions">
-        <span id="dwm-status-badge" class="status-badge"><span class="status-dot"></span><span id="dwm-status-text">Injected · 0.8 ms</span></span>
+        <span id="dwm-status-badge" class="status-badge"><span class="status-dot"></span><span id="dwm-status-text">Injected · 0.6 ms</span></span>
         <button type="button" data-reinject="dwm" class="btn btn-primary">{SVG_BOLT}<span id="dwm-reinject-label">Re-inject DLL</span></button>
       </div>
     </div>
@@ -642,7 +770,7 @@ pub fn build_studio_html() -> String {
     <div class="container-xl col-stack">
       <section class="metrics-grid">
         <article class="card card-compact"><span class="label-sm">Target Host Process</span><span id="dwm-host-pid" class="mono-sm">dwm.exe</span><span class="body-sm">Session 1 · DWM Bridge</span></article>
-        <article class="card card-compact"><span class="label-sm">GPU Frame Overhead</span><span id="dwm-metric-overhead" class="headline-md text-primary">0.8 ms</span><span class="body-sm">144 Hz VSync locked</span></article>
+        <article class="card card-compact"><span class="label-sm">GPU Frame Overhead</span><span id="dwm-metric-overhead" class="headline-md text-primary">0.6 ms</span><span class="body-sm">144 Hz VSync locked</span></article>
         <article class="card card-compact"><span class="label-sm">Working Set Memory</span><span id="dwm-mem" class="headline-md">4.6 MB</span><span class="body-sm">Multi-pass Acrylic/Mica</span></article>
         <article class="card card-compact"><span class="label-sm">Binary Verification</span><span class="title-md text-primary">SHA-256 Verified</span><span id="dwm-sha-hash" class="mono-sm body-sm">SHA-256 OK</span></article>
       </section>
@@ -657,10 +785,10 @@ pub fn build_studio_html() -> String {
             <table class="export-table">
               <thead><tr><th>Export Symbol</th><th>Address</th><th>Latency</th><th class="text-right">Hook</th></tr></thead>
               <tbody>
-                <tr><td><div class="dll-meta"><span class="mono-sm">DwmEnableBlurBehindWindow</span><span class="body-sm">Acrylic &amp; liquid glass backdrop tier</span></div></td><td class="mono-sm body-sm">0x7FF9A2140180</td><td class="mono-sm text-primary">0.21 ms</td><td class="text-right"><button type="button" role="switch" aria-checked="true" data-group="dwm" data-bit="1" class="symbol-switch switch-btn switch-sm"><span class="switch-thumb"></span></button></td></tr>
-                <tr><td><div class="dll-meta"><span class="mono-sm">DwmSetWindowAttribute</span><span class="body-sm">Overrides corner radius &amp; dark mode</span></div></td><td class="mono-sm body-sm">0x7FF9A21448C0</td><td class="mono-sm text-primary">0.14 ms</td><td class="text-right"><button type="button" role="switch" aria-checked="true" data-group="dwm" data-bit="2" class="symbol-switch switch-btn switch-sm"><span class="switch-thumb"></span></button></td></tr>
-                <tr><td><div class="dll-meta"><span class="mono-sm">NtDCompositionCreateVisual</span><span class="body-sm">Applies Tahoe specular rim border color</span></div></td><td class="mono-sm body-sm">0x7FF9A2149210</td><td class="mono-sm text-primary">0.32 ms</td><td class="text-right"><button type="button" role="switch" aria-checked="true" data-group="dwm" data-bit="4" class="symbol-switch switch-btn switch-sm"><span class="switch-thumb"></span></button></td></tr>
-                <tr><td><div class="dll-meta"><span class="mono-sm">SetWindowCompositionAttribute</span><span class="body-sm">Syncs caption tint &amp; composition alpha</span></div></td><td class="mono-sm body-sm">0x7FF9A214D640</td><td class="mono-sm text-primary">0.13 ms</td><td class="text-right"><button type="button" role="switch" aria-checked="true" data-group="dwm" data-bit="8" class="symbol-switch switch-btn switch-sm"><span class="switch-thumb"></span></button></td></tr>
+                <tr><td><div class="dll-meta"><span class="mono-sm">DwmEnableBlurBehindWindow</span><span class="body-sm">Acrylic &amp; Liquid Glass backdrop tier</span></div></td><td class="mono-sm body-sm">0x7FF9A2140180</td><td class="mono-sm text-primary">0.18 ms</td><td class="text-right"><button type="button" role="switch" aria-checked="true" data-group="dwm" data-bit="1" class="symbol-switch switch-btn switch-sm"><span class="switch-thumb"></span></button></td></tr>
+                <tr><td><div class="dll-meta"><span class="mono-sm">DwmSetWindowAttribute</span><span class="body-sm">Overrides corner radius &amp; dark mode</span></div></td><td class="mono-sm body-sm">0x7FF9A21448C0</td><td class="mono-sm text-primary">0.12 ms</td><td class="text-right"><button type="button" role="switch" aria-checked="true" data-group="dwm" data-bit="2" class="symbol-switch switch-btn switch-sm"><span class="switch-thumb"></span></button></td></tr>
+                <tr><td><div class="dll-meta"><span class="mono-sm">NtDCompositionCreateVisual</span><span class="body-sm">Applies Tahoe 26 specular rim border</span></div></td><td class="mono-sm body-sm">0x7FF9A2149210</td><td class="mono-sm text-primary">0.20 ms</td><td class="text-right"><button type="button" role="switch" aria-checked="true" data-group="dwm" data-bit="4" class="symbol-switch switch-btn switch-sm"><span class="switch-thumb"></span></button></td></tr>
+                <tr><td><div class="dll-meta"><span class="mono-sm">SetWindowCompositionAttribute</span><span class="body-sm">Syncs caption tint &amp; composition alpha</span></div></td><td class="mono-sm body-sm">0x7FF9A214D640</td><td class="mono-sm text-primary">0.10 ms</td><td class="text-right"><button type="button" role="switch" aria-checked="true" data-group="dwm" data-bit="8" class="symbol-switch switch-btn switch-sm"><span class="switch-thumb"></span></button></td></tr>
               </tbody>
             </table>
           </section>
@@ -673,8 +801,8 @@ pub fn build_studio_html() -> String {
                 <input id="slider-passes" type="range" min="1" max="8" value="4" step="1">
               </label>
               <label class="slider-card slider-card-low">
-                <div class="slider-head"><span class="label-md">Specular Rim Intensity</span><span id="val-rim" class="slider-val">55 %</span></div>
-                <input id="slider-rim" type="range" min="0" max="100" value="55" step="5">
+                <div class="slider-head"><span class="label-md">Specular Rim Intensity</span><span id="val-rim" class="slider-val">68 %</span></div>
+                <input id="slider-rim" type="range" min="0" max="100" value="68" step="2">
               </label>
             </div>
           </section>
@@ -697,7 +825,7 @@ pub fn build_studio_html() -> String {
           <section class="card">
             <h2 class="title-md">Crate &amp; Toolchain Metadata</h2>
             <div class="meta-list">
-              <div class="meta-row"><span class="label-md body-sm">Rust Crate</span><span class="mono-sm">dwm-glass v2.0.1</span></div>
+              <div class="meta-row"><span class="label-md body-sm">Rust Crate</span><span class="mono-sm">dwm-glass v2.1.0</span></div>
               <div class="meta-row"><span class="label-md body-sm">Toolchain</span><span class="mono-sm">rustc stable (msvc-x64)</span></div>
               <div class="meta-row"><span class="label-md body-sm">Compositor</span><span class="mono-sm">Direct2D + Win11 DWM</span></div>
               <div class="meta-row"><span class="label-md body-sm">Binary Path</span><span id="dwm-bin-path" class="mono-sm body-sm meta-path">dwm_glass.dll</span></div>
@@ -716,7 +844,7 @@ pub fn build_studio_html() -> String {
 "##));
 
     // =========================================================================
-    // VIEW 3: tahoe_dock.dll DETAIL (glassforge_tahoe_dock.dll_detail)
+    // VIEW 3: tahoe_dock.dll DETAIL
     // =========================================================================
     html.push_str(&format!(r##"
 <div id="view-dll-dock" class="view-page">
@@ -728,9 +856,9 @@ pub fn build_studio_html() -> String {
         <div class="brand-text">
           <div class="brand-title-row">
             <h1 class="brand-title">tahoe_dock.dll</h1>
-            <span class="env-pill">v2.0.1 · x64</span>
+            <span class="env-pill">v2.1.0 · x64</span>
           </div>
-          <p class="brand-subtitle">Classic Tahoe floating dock, Magic Lamp wave magnification &amp; Win11 taskbar hider</p>
+          <p class="brand-subtitle">Two-layer anti-aliased Liquid Glass Dock, dynamic pill widening, launch bounce &amp; bilinear Genie</p>
         </div>
       </div>
       <div class="header-actions">
@@ -744,8 +872,8 @@ pub fn build_studio_html() -> String {
     <div class="container-xl col-stack">
       <section class="metrics-grid">
         <article class="card card-compact"><span class="label-sm">Target Host Process</span><span id="dock-host-pid" class="mono-sm">explorer.exe</span><span class="body-sm">Shell_TrayWnd replaced</span></article>
-        <article class="card card-compact"><span class="label-sm">Dock Frame Latency</span><span id="dock-metric-overhead" class="headline-md text-primary">0.3 ms</span><span class="body-sm">Direct2D + Acrylic · 144 Hz</span></article>
-        <article class="card card-compact"><span class="label-sm">Working Set Memory</span><span id="dock-mem" class="headline-md">3.1 MB</span><span class="body-sm">Native Win32 HICON cache</span></article>
+        <article class="card card-compact"><span class="label-sm">Dock Frame Latency</span><span id="dock-metric-overhead" class="headline-md text-primary">0.3 ms</span><span class="body-sm">UpdateLayeredWindow + Acrylic</span></article>
+        <article class="card card-compact"><span class="label-sm">Working Set Memory</span><span id="dock-mem" class="headline-md">3.1 MB</span><span class="body-sm">4-Style HICON Shader Cache</span></article>
         <article class="card card-compact"><span class="label-sm">Binary Verification</span><span class="title-md text-primary">SHA-256 Verified</span><span id="dock-sha-hash" class="mono-sm body-sm">SHA-256 OK</span></article>
       </section>
 
@@ -753,16 +881,16 @@ pub fn build_studio_html() -> String {
         <div class="col-stack">
           <section class="card">
             <header class="card-header-center">
-              <div><h2 class="headline-md">Hooked Taskbar &amp; Shell Exports</h2><p class="body-sm">Win32 hooks managing taskbar hiding, work area, and Dock topmost z-order</p></div>
+              <div><h2 class="headline-md">Hooked Taskbar &amp; Shell Exports</h2><p class="body-sm">Win32 hooks managing taskbar hiding, work area, and bilinear Genie warp</p></div>
               <span id="dock-active-hooks-count" class="dll-chip">4 / 4 Active</span>
             </header>
             <table class="export-table">
               <thead><tr><th>Export Symbol</th><th>Address</th><th>Latency</th><th class="text-right">Hook</th></tr></thead>
               <tbody>
-                <tr><td><div class="dll-meta"><span class="mono-sm">SHAppBarMessage</span><span class="body-sm">Reserves screen edge work-area for Tahoe Dock</span></div></td><td class="mono-sm body-sm">0x7FF9B8021040</td><td class="mono-sm text-primary">0.06 ms</td><td class="text-right"><button type="button" role="switch" aria-checked="true" data-group="dock" data-bit="1" class="symbol-switch switch-btn switch-sm"><span class="switch-thumb"></span></button></td></tr>
-                <tr><td><div class="dll-meta"><span class="mono-sm">SetTaskmanWindow</span><span class="body-sm">Routes minimize/restore actions to Dock tiles</span></div></td><td class="mono-sm body-sm">0x7FF9B80254A0</td><td class="mono-sm text-primary">0.11 ms</td><td class="text-right"><button type="button" role="switch" aria-checked="true" data-group="dock" data-bit="2" class="symbol-switch switch-btn switch-sm"><span class="switch-thumb"></span></button></td></tr>
-                <tr><td><div class="dll-meta"><span class="mono-sm">DwmSetIconicThumbnail</span><span class="body-sm">Extracts live app HICON &amp; Clear Glass glyphs</span></div></td><td class="mono-sm body-sm">0x7FF9B80291F0</td><td class="mono-sm text-primary">0.08 ms</td><td class="text-right"><button type="button" role="switch" aria-checked="true" data-group="dock" data-bit="4" class="symbol-switch switch-btn switch-sm"><span class="switch-thumb"></span></button></td></tr>
-                <tr><td><div class="dll-meta"><span class="mono-sm">NtUserSetWindowPos</span><span class="body-sm">Keeps Dock shelf topmost &amp; Shell_TrayWnd hidden</span></div></td><td class="mono-sm body-sm">0x7FF9B802D820</td><td class="mono-sm text-primary">0.05 ms</td><td class="text-right"><button type="button" role="switch" aria-checked="true" data-group="dock" data-bit="8" class="symbol-switch switch-btn switch-sm"><span class="switch-thumb"></span></button></td></tr>
+                <tr><td><div class="dll-meta"><span class="mono-sm">SHAppBarMessage</span><span class="body-sm">Releases Win11 bottom strip cleanly</span></div></td><td class="mono-sm body-sm">0x7FF9B8021040</td><td class="mono-sm text-primary">0.06 ms</td><td class="text-right"><button type="button" role="switch" aria-checked="true" data-group="dock" data-bit="1" class="symbol-switch switch-btn switch-sm"><span class="switch-thumb"></span></button></td></tr>
+                <tr><td><div class="dll-meta"><span class="mono-sm">SetTaskmanWindow</span><span class="body-sm">Intercepts minimize/restore for Genie funnel</span></div></td><td class="mono-sm body-sm">0x7FF9B80254A0</td><td class="mono-sm text-primary">0.11 ms</td><td class="text-right"><button type="button" role="switch" aria-checked="true" data-group="dock" data-bit="2" class="symbol-switch switch-btn switch-sm"><span class="switch-thumb"></span></button></td></tr>
+                <tr><td><div class="dll-meta"><span class="mono-sm">DwmSetIconicThumbnail</span><span class="body-sm">Extracts live app HICON (Default/Dark/Clear/Tinted)</span></div></td><td class="mono-sm body-sm">0x7FF9B80291F0</td><td class="mono-sm text-primary">0.08 ms</td><td class="text-right"><button type="button" role="switch" aria-checked="true" data-group="dock" data-bit="4" class="symbol-switch switch-btn switch-sm"><span class="switch-thumb"></span></button></td></tr>
+                <tr><td><div class="dll-meta"><span class="mono-sm">NtUserSetWindowPos</span><span class="body-sm">Syncs two-layer Acrylic + Layered Glass Dock</span></div></td><td class="mono-sm body-sm">0x7FF9B802D820</td><td class="mono-sm text-primary">0.05 ms</td><td class="text-right"><button type="button" role="switch" aria-checked="true" data-group="dock" data-bit="8" class="symbol-switch switch-btn switch-sm"><span class="switch-thumb"></span></button></td></tr>
               </tbody>
             </table>
           </section>
@@ -771,12 +899,12 @@ pub fn build_studio_html() -> String {
             <header class="card-header-center"><h2 class="headline-md">Magic Lamp &amp; Wave Parameters</h2><span class="mono-sm body-sm">Native IPC Live Sync</span></header>
             <div class="grid-2">
               <label class="slider-card slider-card-low">
-                <div class="slider-head"><span class="label-md">Genie Mesh Subdivisions</span><span id="val-mesh" class="slider-val">36 rows</span></div>
-                <input id="slider-mesh" type="range" min="16" max="64" value="36" step="4">
+                <div class="slider-head"><span class="label-md">Genie Mesh Subdivisions</span><span id="val-mesh" class="slider-val">40 rows</span></div>
+                <input id="slider-mesh" type="range" min="16" max="64" value="40" step="4">
               </label>
               <label class="slider-card slider-card-low">
-                <div class="slider-head"><span class="label-md">Hover Wave Peak Scale</span><span id="val-wave" class="slider-val">1.48×</span></div>
-                <input id="slider-wave" type="range" min="110" max="175" value="148" step="2">
+                <div class="slider-head"><span class="label-md">Hover Wave Peak Scale</span><span id="val-wave" class="slider-val">1.50×</span></div>
+                <input id="slider-wave" type="range" min="110" max="175" value="150" step="2">
               </label>
             </div>
           </section>
@@ -788,7 +916,7 @@ pub fn build_studio_html() -> String {
             <button type="button" data-reinject="dock" class="btn btn-primary btn-full">{SVG_REFRESH}<span>Reload &amp; Re-inject tahoe_dock.dll</span></button>
             <div class="grid-2">
               <button type="button" data-verify="dock" class="btn btn-secondary btn-sm">{SVG_SHIELD}<span>Verify SHA-256</span></button>
-              <button id="btn-trace-dock" type="button" class="btn btn-secondary btn-sm"><span>Test Genie Mesh</span></button>
+              <button id="btn-trace-dock" type="button" class="btn btn-secondary btn-sm"><span>Test Genie Effect</span></button>
             </div>
             <footer class="card-footer">
               <span class="body-sm">Restores native Win11 taskbar</span>
@@ -799,9 +927,9 @@ pub fn build_studio_html() -> String {
           <section class="card">
             <h2 class="title-md">Crate &amp; Toolchain Metadata</h2>
             <div class="meta-list">
-              <div class="meta-row"><span class="label-md body-sm">Rust Crate</span><span class="mono-sm">tahoe-dock v2.0.1</span></div>
+              <div class="meta-row"><span class="label-md body-sm">Rust Crate</span><span class="mono-sm">tahoe-dock v2.1.0</span></div>
               <div class="meta-row"><span class="label-md body-sm">Toolchain</span><span class="mono-sm">rustc stable (msvc-x64)</span></div>
-              <div class="meta-row"><span class="label-md body-sm">Renderer</span><span class="mono-sm">Direct2D + DWM Acrylic</span></div>
+              <div class="meta-row"><span class="label-md body-sm">Renderer</span><span class="mono-sm">Direct2D Layered + Acrylic</span></div>
               <div class="meta-row"><span class="label-md body-sm">Binary Path</span><span id="dock-bin-path" class="mono-sm body-sm meta-path">tahoe_dock.dll</span></div>
             </div>
           </section>
@@ -818,7 +946,7 @@ pub fn build_studio_html() -> String {
 "##));
 
     // =========================================================================
-    // VIEW 4: menubar_hook.dll DETAIL (glassforge_menubar_hook.dll_detail)
+    // VIEW 4: menubar_hook.dll DETAIL
     // =========================================================================
     html.push_str(&format!(r##"
 <div id="view-dll-menubar" class="view-page">
@@ -830,9 +958,9 @@ pub fn build_studio_html() -> String {
         <div class="brand-text">
           <div class="brand-title-row">
             <h1 class="brand-title">menubar_hook.dll</h1>
-            <span class="env-pill">v2.0.1 · x64</span>
+            <span class="env-pill">v2.1.0 · x64</span>
           </div>
-          <p class="brand-subtitle">Transparent Tahoe menu bar, adaptive luminance sampling &amp; Win11 tray bridge</p>
+          <p class="brand-subtitle">Transparent Tahoe 26 Menu Bar, Modular Control Center, Liquid Glass Menus &amp; Spotlight</p>
         </div>
       </div>
       <div class="header-actions">
@@ -845,9 +973,9 @@ pub fn build_studio_html() -> String {
   <main class="workbench">
     <div class="container-xl col-stack">
       <section class="metrics-grid">
-        <article class="card card-compact"><span class="label-sm">Target Host Process</span><span id="menubar-host-pid" class="mono-sm">explorer.exe</span><span class="body-sm">NotifyIconOverflowWindow bridged</span></article>
-        <article class="card card-compact"><span class="label-sm">Menu Bar Latency</span><span id="menubar-metric-overhead" class="headline-md text-primary">0.1 ms</span><span class="body-sm">DirectWrite + Acrylic · 144 Hz</span></article>
-        <article class="card card-compact"><span class="label-sm">Working Set Memory</span><span id="menubar-mem" class="headline-md">1.8 MB</span><span class="body-sm">Native tray bridge pool</span></article>
+        <article class="card card-compact"><span class="label-sm">Target Host Process</span><span id="menubar-host-pid" class="mono-sm">explorer.exe</span><span class="body-sm">Top AppBar + Tray Bridge</span></article>
+        <article class="card card-compact"><span class="label-sm">Menu Bar Latency</span><span id="menubar-metric-overhead" class="headline-md text-primary">0.1 ms</span><span class="body-sm">DirectWrite + Layered Glass</span></article>
+        <article class="card card-compact"><span class="label-sm">Working Set Memory</span><span id="menubar-mem" class="headline-md">2.2 MB</span><span class="body-sm">Control Center + Spotlight</span></article>
         <article class="card card-compact"><span class="label-sm">Binary Verification</span><span class="title-md text-primary">SHA-256 Verified</span><span id="menubar-sha-hash" class="mono-sm body-sm">SHA-256 OK</span></article>
       </section>
 
@@ -855,15 +983,15 @@ pub fn build_studio_html() -> String {
         <div class="col-stack">
           <section class="card">
             <header class="card-header-center">
-              <div><h2 class="headline-md">Hooked Menu Bar &amp; Tray Exports</h2><p class="body-sm">Win32 bridges for system tray icons, Tahoe popup menus, and active app titles</p></div>
+              <div><h2 class="headline-md">Hooked Menu Bar &amp; Tray Exports</h2><p class="body-sm">Win32 bridges for system tray icons, Liquid Glass popups, and active app tracking</p></div>
               <span id="menubar-active-hooks-count" class="dll-chip">4 / 4 Active</span>
             </header>
             <table class="export-table">
               <thead><tr><th>Export Symbol</th><th>Address</th><th>Latency</th><th class="text-right">Hook</th></tr></thead>
               <tbody>
-                <tr><td><div class="dll-meta"><span class="mono-sm">Shell_NotifyIconW</span><span class="body-sm">Bridges Win11 system tray icons into Tahoe menu bar</span></div></td><td class="mono-sm body-sm">0x7FF9B8104120</td><td class="mono-sm text-primary">0.03 ms</td><td class="text-right"><button type="button" role="switch" aria-checked="true" data-group="menubar" data-bit="1" class="symbol-switch switch-btn switch-sm"><span class="switch-thumb"></span></button></td></tr>
-                <tr><td><div class="dll-meta"><span class="mono-sm">TrackPopupMenuEx</span><span class="body-sm">Renders Tahoe system &amp; Control Center menus</span></div></td><td class="mono-sm body-sm">0x7FF9B81078A0</td><td class="mono-sm text-primary">0.02 ms</td><td class="text-right"><button type="button" role="switch" aria-checked="true" data-group="menubar" data-bit="2" class="symbol-switch switch-btn switch-sm"><span class="switch-thumb"></span></button></td></tr>
-                <tr><td><div class="dll-meta"><span class="mono-sm">DwmGetColorizationColor</span><span class="body-sm">Samples active preset &amp; theme luminance for text</span></div></td><td class="mono-sm body-sm">0x7FF9B810A240</td><td class="mono-sm text-primary">0.02 ms</td><td class="text-right"><button type="button" role="switch" aria-checked="true" data-group="menubar" data-bit="4" class="symbol-switch switch-btn switch-sm"><span class="switch-thumb"></span></button></td></tr>
+                <tr><td><div class="dll-meta"><span class="mono-sm">Shell_NotifyIconW</span><span class="body-sm">Bridges Win11 system tray icons into Tahoe bar</span></div></td><td class="mono-sm body-sm">0x7FF9B8104120</td><td class="mono-sm text-primary">0.03 ms</td><td class="text-right"><button type="button" role="switch" aria-checked="true" data-group="menubar" data-bit="1" class="symbol-switch switch-btn switch-sm"><span class="switch-thumb"></span></button></td></tr>
+                <tr><td><div class="dll-meta"><span class="mono-sm">TrackPopupMenuEx</span><span class="body-sm">Renders custom Liquid Glass menus &amp; Wi-Fi popover</span></div></td><td class="mono-sm body-sm">0x7FF9B81078A0</td><td class="mono-sm text-primary">0.02 ms</td><td class="text-right"><button type="button" role="switch" aria-checked="true" data-group="menubar" data-bit="2" class="symbol-switch switch-btn switch-sm"><span class="switch-thumb"></span></button></td></tr>
+                <tr><td><div class="dll-meta"><span class="mono-sm">DwmGetColorizationColor</span><span class="body-sm">Live desktop blur &amp; vibrancy sampling for capsules</span></div></td><td class="mono-sm body-sm">0x7FF9B810A240</td><td class="mono-sm text-primary">0.02 ms</td><td class="text-right"><button type="button" role="switch" aria-checked="true" data-group="menubar" data-bit="4" class="symbol-switch switch-btn switch-sm"><span class="switch-thumb"></span></button></td></tr>
                 <tr><td><div class="dll-meta"><span class="mono-sm">SetWinEventHook</span><span class="body-sm">Tracks foreground window title &amp; active app name</span></div></td><td class="mono-sm body-sm">0x7FF9B810D910</td><td class="mono-sm text-primary">0.03 ms</td><td class="text-right"><button type="button" role="switch" aria-checked="true" data-group="menubar" data-bit="8" class="symbol-switch switch-btn switch-sm"><span class="switch-thumb"></span></button></td></tr>
               </tbody>
             </table>
@@ -901,7 +1029,7 @@ pub fn build_studio_html() -> String {
           <section class="card">
             <h2 class="title-md">Crate &amp; Toolchain Metadata</h2>
             <div class="meta-list">
-              <div class="meta-row"><span class="label-md body-sm">Rust Crate</span><span class="mono-sm">menubar-hook v2.0.1</span></div>
+              <div class="meta-row"><span class="label-md body-sm">Rust Crate</span><span class="mono-sm">menubar-hook v2.1.0</span></div>
               <div class="meta-row"><span class="label-md body-sm">Toolchain</span><span class="mono-sm">rustc stable (msvc-x64)</span></div>
               <div class="meta-row"><span class="label-md body-sm">Renderer</span><span class="mono-sm">Direct2D + DirectWrite</span></div>
               <div class="meta-row"><span class="label-md body-sm">Binary Path</span><span id="menubar-bin-path" class="mono-sm body-sm meta-path">menubar_hook.dll</span></div>
@@ -920,7 +1048,7 @@ pub fn build_studio_html() -> String {
 "##));
 
     // =========================================================================
-    // VIEW 5: SYSTEM TRAY & QUICK TOGGLES (glassforge_system_tray_quick_toggles)
+    // VIEW 5: SYSTEM TRAY & MODULAR CONTROL CENTER MANAGER
     // =========================================================================
     html.push_str(&format!(r##"
 <div id="view-tray" class="view-page">
@@ -931,10 +1059,10 @@ pub fn build_studio_html() -> String {
         <div class="brand-icon">{SVG_TUNE}</div>
         <div class="brand-text">
           <div class="brand-title-row">
-            <h1 class="brand-title">System Tray &amp; Quick Toggles</h1>
-            <span class="env-pill">menubar_hook.dll · v2.0.1</span>
+            <h1 class="brand-title">Menu Bar &amp; Modular Control Center</h1>
+            <span class="env-pill">menubar_hook.dll · v2.1.0</span>
           </div>
-          <p class="brand-subtitle">Bridge Win11 Shell_TrayWnd icons into the Tahoe menu bar and configure Control Center toggles</p>
+          <p class="brand-subtitle">Configure bridged Win11 tray icons and live macOS Tahoe 26 floating glass controls</p>
         </div>
       </div>
       <div class="header-actions">
@@ -946,11 +1074,11 @@ pub fn build_studio_html() -> String {
 
   <main class="workbench">
     <div class="container-xl tray-grid">
-      <!-- Left Column: System Tray Manager + Behavior -->
+      <!-- Left Column -->
       <div class="col-stack">
         <section class="card">
           <header class="card-header-center">
-            <div><h2 class="headline-md">Win11 System Tray Manager</h2><p class="body-sm">Select which Windows notification icons appear in the Tahoe menu bar</p></div>
+            <div><h2 class="headline-md">Win11 System Tray Bridge</h2><p class="body-sm">Select which Windows status icons appear in the Tahoe 26 Menu Bar</p></div>
             <span class="mono-sm body-sm">Shell_TrayWnd</span>
           </header>
 
@@ -960,7 +1088,7 @@ pub fn build_studio_html() -> String {
               <div class="row-gap-sm"><span class="tray-state-chip dll-chip">Always Show</span><button type="button" role="switch" aria-checked="true" data-tray-id="glassforge" class="tray-switch switch-btn switch-sm"><span class="switch-thumb"></span></button></div>
             </div>
             <div class="dll-row">
-              <div class="row-gap-sm"><div class="tray-icon-badge">{SVG_WIFI}</div><div class="dll-meta"><span class="label-md">Network &amp; Wi-Fi 6E</span><span class="mono-sm body-sm">explorer.exe · TrayNotify</span></div></div>
+              <div class="row-gap-sm"><div class="tray-icon-badge">{SVG_WIFI}</div><div class="dll-meta"><span class="label-md">Network &amp; Wi-Fi 6E</span><span class="mono-sm body-sm">Liquid Glass Wi-Fi Popover</span></div></div>
               <div class="row-gap-sm"><span class="tray-state-chip dll-chip">Always Show</span><button type="button" role="switch" aria-checked="true" data-tray-id="wifi" class="tray-switch switch-btn switch-sm"><span class="switch-thumb"></span></button></div>
             </div>
             <div class="dll-row">
@@ -983,7 +1111,7 @@ pub fn build_studio_html() -> String {
         </section>
 
         <section class="card">
-          <h2 class="title-md">Menu Bar Tray Behavior</h2>
+          <h2 class="title-md">Menu Bar Behavior</h2>
           <div class="grid-2">
             <label class="toggle-row toggle-row-sm">
               <span class="label-md">Monochrome Icons</span>
@@ -1001,81 +1129,87 @@ pub fn build_studio_html() -> String {
         </section>
       </div>
 
-      <!-- Right Column: Live Quick Toggle Panel Preview -->
+      <!-- Right Column: Live Modular Tahoe 26 Control Center Preview (`frame_25_389.3s.png`) -->
       <div class="col-stack">
         <section class="card card-compact">
           <header class="card-header-center">
-            <div class="row-gap-sm text-primary">{SVG_TUNE}<h2 class="headline-md">Quick Toggle Panel Preview</h2></div>
-            <span class="mono-sm body-sm">Live Control Center</span>
+            <div class="row-gap-sm text-primary">{SVG_TUNE}<h2 class="headline-md">Tahoe 26 Modular Control Center</h2></div>
+            <span id="qt-total-ms" class="dll-chip">1.0 ms</span>
           </header>
 
           <div class="desktop-stage stage-tray">
-            <img src="/wallpaper.png" alt="Lake Tahoe alpine wallpaper" class="stage-wallpaper">
+            <img id="tray-wallpaper-img" src="/tahoe-wave.jpg" alt="Tahoe 26 Wave" class="stage-wallpaper">
 
             <div class="preview-menubar">
               <div class="mb-left">
-                <svg class="icon-svg icon-sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="8"/><circle cx="12" cy="12" r="3" fill="currentColor"/></svg>
-                <span class="mb-app">Finder</span><span>File</span><span>View</span>
+                <span class="mb-icon-btn"><svg class="icon-svg icon-sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="8"/><circle cx="12" cy="12" r="3" fill="currentColor"/></svg></span>
+                <span class="mb-item mb-app">Finder</span><span class="mb-item">File</span><span class="mb-item">View</span>
               </div>
               <div id="preview-tray-strip" class="mb-right">
-                <span data-preview-tray="glassforge">{SVG_LAYERS}</span>
-                <span data-preview-tray="wifi">{SVG_WIFI}</span>
-                <span data-preview-tray="volume">{SVG_VOL}</span>
-                <span data-preview-tray="shield">{SVG_SHIELD}</span>
-                <span data-preview-tray="cloud" class="hidden">{SVG_CLOUD}</span>
-                <span data-preview-tray="bluetooth" class="hidden">{SVG_BT}</span>
-                <span style="width:1px;height:12px;background:rgba(255,255,255,0.3);"></span>
-                <span style="color:#79DB8D;">{SVG_TUNE}</span>
-                <span id="tray-preview-clock">Fri 1:03 PM</span>
+                <span data-preview-tray="glassforge" class="mb-icon-btn">{SVG_LAYERS}</span>
+                <span data-preview-tray="shield" class="mb-icon-btn">{SVG_SHIELD}</span>
+                <span data-preview-tray="cloud" class="mb-icon-btn hidden">{SVG_CLOUD}</span>
+                <span data-preview-tray="volume" class="mb-icon-btn">{SVG_VOL}</span>
+                <span data-preview-tray="bluetooth" class="mb-icon-btn hidden">{SVG_BT}</span>
+                <span data-preview-tray="wifi" class="mb-icon-btn">{SVG_WIFI}</span>
+                <span class="mb-icon-btn">{SVG_SEARCH}</span>
+                <span class="mb-icon-btn open">{SVG_TUNE}</span>
+                <span id="tray-preview-clock" class="mb-item" style="font-weight:600;">Thu Jun 12  3:03 PM</span>
               </div>
             </div>
 
             <div class="qt-popover-wrap">
-              <div id="quick-toggle-panel" class="qt-popover tahoe-glass-surface">
-                <div class="row-between">
-                  <div class="row-gap-sm text-primary">{SVG_LAYERS}<span class="title-md" style="color:inherit;">GlassForge Quick Controls</span></div>
-                  <span id="qt-total-ms" class="dll-chip">1.2 ms</span>
-                </div>
-
-                <div class="grid-2" style="gap:8px;">
-                  <button id="qt-glass" type="button" aria-pressed="true" class="qt-tile">
-                    <span>{SVG_SPARKLE}</span><div><span class="label-md" style="color:inherit;">Liquid Glass</span><span class="qt-sub">Active</span></div>
-                  </button>
-                  <button id="qt-dock" type="button" aria-pressed="true" class="qt-tile">
-                    <span>{SVG_DOCK}</span><div><span class="label-md" style="color:inherit;">Tahoe Dock</span><span class="qt-sub">Classic</span></div>
-                  </button>
-                  <button id="qt-menubar" type="button" aria-pressed="true" class="qt-tile">
-                    <span>{SVG_BAR}</span><div><span class="label-md" style="color:inherit;">Menu Bar</span><span class="qt-sub">Bridged</span></div>
-                  </button>
-                  <button id="qt-focus" type="button" aria-pressed="false" class="qt-tile">
-                    <span>{SVG_SHIELD}</span><div><span class="label-md" style="color:inherit;">Focus Mode</span><span class="qt-sub">Off</span></div>
-                  </button>
-                </div>
-
-                <div class="qt-sliders">
-                  <label class="section-stack" style="gap:3px;">
-                    <div class="slider-head"><span class="label-sm" style="color:var(--on-surface);">Backdrop Blur</span><span id="qt-val-blur" class="slider-val">28 px</span></div>
-                    <input id="qt-slider-blur" type="range" min="4" max="48" value="28" step="2">
-                  </label>
-                  <label class="section-stack" style="gap:3px;">
-                    <div class="slider-head"><span class="label-sm" style="color:var(--on-surface);">Display Brightness</span><span id="qt-val-bright" class="slider-val">85 %</span></div>
-                    <input id="qt-slider-bright" type="range" min="20" max="100" value="85" step="5">
-                  </label>
-                </div>
-
-                <div class="row-between">
-                  <span class="label-sm" style="color:inherit;opacity:0.8;">Glass Preset</span>
-                  <div class="seg-group">
-                    <button type="button" data-qt-preset="clear" class="seg-btn qt-preset-btn active">Clear</button>
-                    <button type="button" data-qt-preset="tinted" class="seg-btn qt-preset-btn">Tinted</button>
-                    <button type="button" data-qt-preset="midnight" class="seg-btn qt-preset-btn">Midnight</button>
+              <div class="tahoe-cc-floating" style="position:relative;top:0;right:0;width:296px;">
+                <div class="tahoe-cc-top-grid">
+                  <div class="tahoe-cc-left-col">
+                    <button id="qt-glass" type="button" aria-pressed="true" class="cc-glass-module cc-pill-btn active-tint">
+                      <span class="cc-badge-circle">{SVG_SPARKLE}</span>
+                      <div class="dll-meta"><span style="font-size:12px;font-weight:700;">Liquid Glass</span><span class="qt-sub" style="font-size:10px;opacity:0.86;">Active</span></div>
+                    </button>
+                    <div class="tahoe-cc-orb-pair">
+                      <button id="qt-dock" type="button" aria-pressed="true" class="cc-glass-module cc-orb-btn white-active" title="Tahoe Dock">{SVG_DOCK}</button>
+                      <button id="qt-menubar" type="button" aria-pressed="true" class="cc-glass-module cc-orb-btn white-active" title="Menu Bar">{SVG_BAR}</button>
+                    </div>
+                  </div>
+                  <div class="cc-glass-module cc-now-card">
+                    <div class="row-between">
+                      <div class="cc-now-art">{SVG_LAYERS}</div>
+                      <span class="mono-sm" style="color:#FFF;opacity:0.85;font-size:10px;">Tahoe 26</span>
+                    </div>
+                    <div class="dll-meta">
+                      <span id="qt-preset-name" style="font-size:12px;font-weight:700;">Clear Glass</span>
+                      <span style="font-size:10px;opacity:0.82;">Click preset below</span>
+                    </div>
+                    <div class="cc-now-controls">
+                      <button type="button" data-qt-preset="clear" class="cc-mini-ctrl qt-preset-btn">Clear</button>
+                      <button type="button" data-qt-preset="tinted" class="cc-mini-ctrl qt-preset-btn">Mist</button>
+                      <button type="button" data-qt-preset="midnight" class="cc-mini-ctrl qt-preset-btn">Dark</button>
+                    </div>
                   </div>
                 </div>
 
-                <div class="row-between divider-top" style="padding-top:8px;">
-                  <span class="mono-sm" style="opacity:0.75;">Ctrl+Alt+G</span>
-                  <a href="#" data-nav="workbench" class="label-md text-primary" style="text-decoration:none;">Open Full Workbench →</a>
+                <div class="tahoe-cc-top-grid">
+                  <button id="qt-focus" type="button" aria-pressed="false" class="cc-glass-module cc-pill-btn">
+                    <span class="cc-badge-circle">{SVG_MOON}</span>
+                    <div class="dll-meta"><span style="font-size:12px;font-weight:700;">Focus</span><span class="qt-sub" style="font-size:10px;opacity:0.86;">Off</span></div>
+                  </button>
+                  <div class="tahoe-cc-orb-pair">
+                    <span class="cc-glass-module cc-orb-btn" title="Wi-Fi 6E">{SVG_WIFI}</span>
+                    <span class="cc-glass-module cc-orb-btn" title="Bluetooth">{SVG_BT}</span>
+                  </div>
                 </div>
+
+                <div class="cc-glass-module cc-slider-capsule">
+                  <div class="row-between"><span style="font-size:11.5px;font-weight:600;">Backdrop Blur</span><span id="qt-val-blur" class="mono-sm" style="color:#FFF;">28 px</span></div>
+                  <input id="qt-slider-blur" type="range" min="4" max="48" value="28" step="2" class="tahoe-range">
+                </div>
+
+                <div class="cc-glass-module cc-slider-capsule">
+                  <div class="row-between"><span style="font-size:11.5px;font-weight:600;">Display Brightness</span><span id="qt-val-bright" class="mono-sm" style="color:#FFF;">88 %</span></div>
+                  <input id="qt-slider-bright" type="range" min="20" max="100" value="88" step="2" class="tahoe-range">
+                </div>
+
+                <a href="#" data-nav="workbench" class="cc-glass-module cc-edit-pill" style="text-decoration:none;text-align:center;">Edit Controls in Workbench</a>
               </div>
             </div>
           </div>

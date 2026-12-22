@@ -760,13 +760,29 @@ fn render_genie_vertical(
             if alpha_u == 0 {
                 continue;
             }
-            let sx = (((xf - row_left) * inv_row_w) as i32).clamp(0, src_w - 1);
-            let s_idx = src_row_off + (sx as usize) * 4;
-            let d_idx = dst_row_off + (x as usize) * 4;
+            // Sub-pixel linear horizontal sampling eliminates text/line shimmer during Genie warp
+            let sxf = ((xf - row_left) * inv_row_w).clamp(0.0, (src_w - 1) as f32);
+            let sx0 = sxf as i32;
+            let sx1 = (sx0 + 1).min(src_w - 1);
+            let fx = ((sxf - sx0 as f32) * 256.0) as u32;
+            let inv_fx = 256 - fx;
+            let i0 = src_row_off + (sx0 as usize) * 4;
+            let i1 = src_row_off + (sx1 as usize) * 4;
 
-            dst[d_idx] = ((src_data[s_idx] as u32 * alpha_u) / 255) as u8;
-            dst[d_idx + 1] = ((src_data[s_idx + 1] as u32 * alpha_u) / 255) as u8;
-            dst[d_idx + 2] = ((src_data[s_idx + 2] as u32 * alpha_u) / 255) as u8;
+            let sb = (src_data[i0] as u32 * inv_fx + src_data[i1] as u32 * fx) >> 8;
+            let sg = (src_data[i0 + 1] as u32 * inv_fx + src_data[i1 + 1] as u32 * fx) >> 8;
+            let sr = (src_data[i0 + 2] as u32 * inv_fx + src_data[i1 + 2] as u32 * fx) >> 8;
+
+            // Delicate Tahoe Liquid Glass specular edge gleam along curved funnel walls
+            let rim_boost = if (xf - row_left) < 1.8 || (row_right - xf) < 1.8 {
+                26u32
+            } else {
+                0u32
+            };
+            let d_idx = dst_row_off + (x as usize) * 4;
+            dst[d_idx] = (((sb + rim_boost).min(255) * alpha_u) / 255) as u8;
+            dst[d_idx + 1] = (((sg + rim_boost).min(255) * alpha_u) / 255) as u8;
+            dst[d_idx + 2] = (((sr + rim_boost).min(255) * alpha_u) / 255) as u8;
             dst[d_idx + 3] = alpha_u as u8;
         }
     }
@@ -856,13 +872,22 @@ fn render_genie_horizontal(
             if alpha_u == 0 {
                 continue;
             }
-            let sy = (((yf - col_top) * inv_col_h) as i32).clamp(0, src_h - 1);
-            let s_idx = ((sy * src_w + sx) * 4) as usize;
+            let syf = ((yf - col_top) * inv_col_h).clamp(0.0, (src_h - 1) as f32);
+            let sy0 = syf as i32;
+            let sy1 = (sy0 + 1).min(src_h - 1);
+            let fy = ((syf - sy0 as f32) * 256.0) as u32;
+            let inv_fy = 256 - fy;
+            let i0 = ((sy0 * src_w + sx) * 4) as usize;
+            let i1 = ((sy1 * src_w + sx) * 4) as usize;
+            let sb = (src_data[i0] as u32 * inv_fy + src_data[i1] as u32 * fy) >> 8;
+            let sg = (src_data[i0 + 1] as u32 * inv_fy + src_data[i1 + 1] as u32 * fy) >> 8;
+            let sr = (src_data[i0 + 2] as u32 * inv_fy + src_data[i1 + 2] as u32 * fy) >> 8;
+            let rim = if (yf - col_top) < 1.8 || (col_bot - yf) < 1.8 { 24u32 } else { 0u32 };
             let d_idx = ((y * ov_w + x) * 4) as usize;
 
-            dst[d_idx] = ((src_data[s_idx] as u32 * alpha_u) / 255) as u8;
-            dst[d_idx + 1] = ((src_data[s_idx + 1] as u32 * alpha_u) / 255) as u8;
-            dst[d_idx + 2] = ((src_data[s_idx + 2] as u32 * alpha_u) / 255) as u8;
+            dst[d_idx] = (((sb + rim).min(255) * alpha_u) / 255) as u8;
+            dst[d_idx + 1] = (((sg + rim).min(255) * alpha_u) / 255) as u8;
+            dst[d_idx + 2] = (((sr + rim).min(255) * alpha_u) / 255) as u8;
             dst[d_idx + 3] = alpha_u as u8;
         }
     }
@@ -910,12 +935,20 @@ fn render_scale_frame(
         let src_row_off = (sy * src_w * 4) as usize;
         let dst_row_off = (y * ov_w * 4) as usize;
         for x in x_min..=x_max {
-            let sx = (((x as f32 - cur_l) * inv_w) as i32).clamp(0, src_w - 1);
-            let s_idx = src_row_off + (sx as usize) * 4;
+            let sxf = ((x as f32 - cur_l) * inv_w).clamp(0.0, (src_w - 1) as f32);
+            let sx0 = sxf as i32;
+            let sx1 = (sx0 + 1).min(src_w - 1);
+            let fx = ((sxf - sx0 as f32) * 256.0) as u32;
+            let inv_fx = 256 - fx;
+            let i0 = src_row_off + (sx0 as usize) * 4;
+            let i1 = src_row_off + (sx1 as usize) * 4;
+            let sb = (src_data[i0] as u32 * inv_fx + src_data[i1] as u32 * fx) >> 8;
+            let sg = (src_data[i0 + 1] as u32 * inv_fx + src_data[i1 + 1] as u32 * fx) >> 8;
+            let sr = (src_data[i0 + 2] as u32 * inv_fx + src_data[i1 + 2] as u32 * fx) >> 8;
             let d_idx = dst_row_off + (x as usize) * 4;
-            dst[d_idx] = ((src_data[s_idx] as u32 * alpha_u) / 255) as u8;
-            dst[d_idx + 1] = ((src_data[s_idx + 1] as u32 * alpha_u) / 255) as u8;
-            dst[d_idx + 2] = ((src_data[s_idx + 2] as u32 * alpha_u) / 255) as u8;
+            dst[d_idx] = ((sb * alpha_u) / 255) as u8;
+            dst[d_idx + 1] = ((sg * alpha_u) / 255) as u8;
+            dst[d_idx + 2] = ((sr * alpha_u) / 255) as u8;
             dst[d_idx + 3] = alpha_u as u8;
         }
     }

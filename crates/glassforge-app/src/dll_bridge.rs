@@ -401,6 +401,16 @@ impl DllPipeline {
         self.applied
     }
 
+    pub fn toggle_spotlight(&mut self) {
+        if let Some(lib) = &self.menubar.lib {
+            unsafe {
+                if let Ok(func) = lib.get::<InitFn>(b"glassforge_menubar_toggle_spotlight\0") {
+                    let _ = func();
+                }
+            }
+        }
+    }
+
     pub fn telemetry(&self) -> PipelineTelemetry {
         let dlls = vec![self.dwm.info(), self.dock.info(), self.menubar.info()];
         let verified_count = dlls.iter().filter(|d| d.verified).count() as u32;

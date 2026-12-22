@@ -35,6 +35,7 @@ impl Default for SystemSnapshot {
     }
 }
 
+/// Formats the macOS Tahoe 26 Menu Bar date & time (e.g. `Thu Jun 12  2:56 PM`).
 pub fn format_local_clock() -> String {
     unsafe {
         let st = GetLocalTime();
@@ -47,13 +48,27 @@ pub fn format_local_clock() -> String {
             5 => "Fri",
             _ => "Sat",
         };
+        let mon = match st.wMonth {
+            1 => "Jan",
+            2 => "Feb",
+            3 => "Mar",
+            4 => "Apr",
+            5 => "May",
+            6 => "Jun",
+            7 => "Jul",
+            8 => "Aug",
+            9 => "Sep",
+            10 => "Oct",
+            11 => "Nov",
+            _ => "Dec",
+        };
         let (hour12, ampm) = match st.wHour {
             0 => (12, "AM"),
             1..=11 => (st.wHour, "AM"),
             12 => (12, "PM"),
             _ => (st.wHour - 12, "PM"),
         };
-        format!("{} {}:{:02} {}", dow, hour12, st.wMinute, ampm)
+        format!("{} {} {}  {}:{:02} {}", dow, mon, st.wDay, hour12, st.wMinute, ampm)
     }
 }
 
@@ -115,15 +130,15 @@ fn friendly_app_name(stem: &str) -> String {
         "explorer" => "Finder".to_string(),
         "glassforge" => "GlassForge".to_string(),
         "code" => "VS Code".to_string(),
-        "msedge" => "Edge".to_string(),
+        "msedge" => "Safari".to_string(),
         "chrome" => "Chrome".to_string(),
         "firefox" => "Firefox".to_string(),
         "brave" => "Brave".to_string(),
         "windowsterminal" | "wt" => "Terminal".to_string(),
         "powershell" | "pwsh" => "PowerShell".to_string(),
-        "cmd" => "Command Prompt".to_string(),
-        "notepad" => "Notepad".to_string(),
-        "systemsettings" => "Settings".to_string(),
+        "cmd" => "Terminal".to_string(),
+        "notepad" => "Notes".to_string(),
+        "systemsettings" => "System Settings".to_string(),
         "taskmgr" => "Activity Monitor".to_string(),
         "discord" => "Discord".to_string(),
         "spotify" => "Spotify".to_string(),
