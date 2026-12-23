@@ -1,8 +1,10 @@
 #![allow(clippy::missing_safety_doc)]
 
+mod about_mac;
 mod control_center;
 mod glass_menu;
 mod menubar_window;
+mod notification_center;
 mod spotlight;
 mod system_info;
 
@@ -16,7 +18,8 @@ use windows::Win32::Foundation::{HWND, LPARAM, WPARAM};
 use windows::Win32::UI::WindowsAndMessaging::{IsWindow, PostMessageW};
 
 use crate::menubar_window::{
-    run_menubar_loop, WM_MENUBAR_SPOTLIGHT, WM_MENUBAR_STOP, WM_MENUBAR_UPDATE,
+    run_menubar_loop, WM_MENUBAR_ABOUT_MAC, WM_MENUBAR_NOTIFICATIONS, WM_MENUBAR_SPOTLIGHT,
+    WM_MENUBAR_STOP, WM_MENUBAR_UPDATE,
 };
 
 struct MenuBarEngine {
@@ -50,6 +53,21 @@ pub(crate) fn dispatch_host_action(action: u32, param: u32) {
     if let Some(func) = cb {
         func(action, param);
     }
+}
+
+fn post_menubar_msg(msg: u32) -> u32 {
+    if let Ok(guard) = engine().lock() {
+        if guard.hwnd != 0 {
+            let hwnd = HWND(guard.hwnd as *mut _);
+            unsafe {
+                if IsWindow(hwnd).as_bool() {
+                    let _ = PostMessageW(hwnd, msg, WPARAM(0), LPARAM(0));
+                    return 1;
+                }
+            }
+        }
+    }
+    0
 }
 
 fn ensure_started(guard: &mut MenuBarEngine) {
@@ -146,18 +164,17 @@ pub unsafe extern "C" fn glassforge_menubar_update(cfg: *const GlassConfig) -> u
 
 #[no_mangle]
 pub extern "C" fn glassforge_menubar_toggle_spotlight() -> u32 {
-    if let Ok(guard) = engine().lock() {
-        if guard.hwnd != 0 {
-            let hwnd = HWND(guard.hwnd as *mut _);
-            unsafe {
-                if IsWindow(hwnd).as_bool() {
-                    let _ = PostMessageW(hwnd, WM_MENUBAR_SPOTLIGHT, WPARAM(0), LPARAM(0));
-                    return 1;
-                }
-            }
-        }
-    }
-    0
+    post_menubar_msg(WM_MENUBAR_SPOTLIGHT)
+}
+
+#[no_mangle]
+pub extern "C" fn glassforge_menubar_open_about_mac() -> u32 {
+    post_menubar_msg(WM_MENUBAR_ABOUT_MAC)
+}
+
+#[no_mangle]
+pub extern "C" fn glassforge_menubar_toggle_notifications() -> u32 {
+    post_menubar_msg(WM_MENUBAR_NOTIFICATIONS)
 }
 
 #[no_mangle]

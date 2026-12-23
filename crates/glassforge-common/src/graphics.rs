@@ -600,6 +600,181 @@ impl GlassCanvas {
         }
     }
 
+    /// Renders the signature macOS 26 Tahoe Liquid Glass Floating Dock pill (`full_00m05s.png`,
+    /// `dock_05m05s.png`, `dock_05m55s.png`, `dock_06m35s.png`):
+    /// ultra-clear translucent refraction plate, luminous top edge, crystal center,
+    /// bright lower caustic refraction edge, 3-layer specular bevel rim, and optional
+    /// interactive cursor specular sheen gliding along the glass surface.
+    #[allow(clippy::too_many_arguments)]
+    pub fn draw_tahoe_dock_pill(
+        &self,
+        rect: D2D_RECT_F,
+        radius: f32,
+        config: &GlassConfig,
+        cursor_axis: Option<f32>,
+        vertical: bool,
+        dpi: f32,
+    ) {
+        let is_dark = config.effective_is_dark();
+        let (pr, pg, pb) = config.effective_rgb();
+        let rr = D2D1_ROUNDED_RECT {
+            rect,
+            radiusX: radius,
+            radiusY: radius,
+        };
+        let rim_scale = (config.specular_rim_pct as f32 / 68.0).clamp(0.25, 1.45);
+        let eff_op = config.effective_opacity_percent() as f32 / 100.0;
+
+        // 1. Multi-layer soft ambient elevation shadow beneath the floating Dock capsule
+        let sh_layers = [
+            (9.0 * dpi, 5.5 * dpi, 0.055),
+            (5.0 * dpi, 3.2 * dpi, 0.095),
+            (2.0 * dpi, 1.4 * dpi, 0.14),
+        ];
+        for (spread, dy, alpha) in sh_layers {
+            if let Ok(sh) = self.solid_brush(0.01, 0.03, 0.08, alpha) {
+                let srr = D2D1_ROUNDED_RECT {
+                    rect: D2D_RECT_F {
+                        left: rect.left - spread * 0.45,
+                        top: rect.top - spread * 0.15 + dy,
+                        right: rect.right + spread * 0.45,
+                        bottom: rect.bottom + spread * 0.55 + dy,
+                    },
+                    radiusX: radius + spread * 0.42,
+                    radiusY: radius + spread * 0.42,
+                };
+                unsafe {
+                    self.rt.FillRoundedRectangle(&srr, &sh);
+                }
+            }
+        }
+
+        // 2. Ultra-clear Liquid Glass base body (preserves live Acrylic wallpaper/window color beneath!)
+        let base_a = if config.reduce_transparency != 0 {
+            0.84
+        } else if is_dark {
+            (eff_op * 0.42).clamp(0.16, 0.52)
+        } else {
+            (eff_op * 0.30).clamp(0.11, 0.38)
+        };
+        if let Ok(fill) = self.solid_brush(
+            pr as f32 / 255.0,
+            pg as f32 / 255.0,
+            pb as f32 / 255.0,
+            base_a,
+        ) {
+            unsafe {
+                self.rt.FillRoundedRectangle(&rr, &fill);
+            }
+        }
+
+        // 3. Vertical optical glass refraction profile:
+        // crisp soft top sky sheen -> ultra-clear middle lens -> bright lower caustic glass glow
+        let top_a = (if is_dark { 0.14 } else { 0.28 } * rim_scale).clamp(0.04, 0.46);
+        let mid_a = if is_dark { 0.02 } else { 0.05 };
+        let bot_a = (if is_dark { 0.18 } else { 0.34 } * rim_scale).clamp(0.06, 0.52);
+        let body_stops = [
+            D2D1_GRADIENT_STOP { position: 0.0, color: D2D1_COLOR_F { r: 1.0, g: 1.0, b: 1.0, a: top_a } },
+            D2D1_GRADIENT_STOP { position: 0.18, color: D2D1_COLOR_F { r: 1.0, g: 1.0, b: 1.0, a: mid_a } },
+            D2D1_GRADIENT_STOP { position: 0.78, color: D2D1_COLOR_F { r: 0.96, g: 0.99, b: 1.0, a: 0.01 } },
+            D2D1_GRADIENT_STOP { position: 1.0, color: D2D1_COLOR_F { r: 0.94, g: 0.98, b: 1.0, a: bot_a } },
+        ];
+        if let Ok(grad) = self.vertical_gradient(rect.top, rect.bottom, &body_stops) {
+            unsafe {
+                self.rt.FillRoundedRectangle(&rr, &grad);
+            }
+        }
+
+        // 4. Interactive Tahoe 26 Liquid Glass cursor specular caustic highlight gliding under hover
+        if let Some(mpos) = cursor_axis {
+            let span = (88.0 * dpi).max(48.0);
+            let glow_stops = [
+                D2D1_GRADIENT_STOP { position: 0.0, color: D2D1_COLOR_F { r: 1.0, g: 1.0, b: 1.0, a: 0.0 } },
+                D2D1_GRADIENT_STOP { position: 0.5, color: D2D1_COLOR_F { r: 1.0, g: 1.0, b: 1.0, a: if is_dark { 0.16 } else { 0.24 } * rim_scale } },
+                D2D1_GRADIENT_STOP { position: 1.0, color: D2D1_COLOR_F { r: 1.0, g: 1.0, b: 1.0, a: 0.0 } },
+            ];
+            let (p0, p1) = if vertical {
+                (D2D_POINT_2F { x: rect.left, y: mpos - span }, D2D_POINT_2F { x: rect.left, y: mpos + span })
+            } else {
+                (D2D_POINT_2F { x: mpos - span, y: rect.top }, D2D_POINT_2F { x: mpos + span, y: rect.top })
+            };
+            if let Ok(glow) = self.linear_gradient(p0, p1, &glow_stops) {
+                unsafe {
+                    self.rt.FillRoundedRectangle(&rr, &glow);
+                }
+            }
+        }
+
+        // 5. Outer razor-thin contrast edge (keeps pill crisp over bright white windows like `dock_05m05s.png`!)
+        if let Ok(outer_sep) = self.solid_brush(0.03, 0.06, 0.14, if is_dark { 0.36 } else { 0.16 }) {
+            let outer_rr = D2D1_ROUNDED_RECT {
+                rect: D2D_RECT_F {
+                    left: rect.left + 0.3,
+                    top: rect.top + 0.3,
+                    right: rect.right - 0.3,
+                    bottom: rect.bottom - 0.3,
+                },
+                radiusX: (radius - 0.3).max(1.0),
+                radiusY: (radius - 0.3).max(1.0),
+            };
+            unsafe {
+                self.rt.DrawRoundedRectangle(&outer_rr, &outer_sep, 0.85, None);
+            }
+        }
+
+        // 6. Primary Tahoe 26 Liquid Glass perimeter specular rim:
+        // delicate upper highlight + BRIGHT luminous bottom refraction line sweeping around the endcaps!
+        let rim_top = (if is_dark { 0.34 } else { 0.44 } * rim_scale).clamp(0.10, 0.72);
+        let rim_mid = (if is_dark { 0.20 } else { 0.32 } * rim_scale).clamp(0.06, 0.56);
+        let rim_bot = (if is_dark { 0.62 } else { 0.88 } * rim_scale).clamp(0.20, 0.96);
+        let rim_stops = [
+            D2D1_GRADIENT_STOP { position: 0.0, color: D2D1_COLOR_F { r: 1.0, g: 1.0, b: 1.0, a: rim_top } },
+            D2D1_GRADIENT_STOP { position: 0.50, color: D2D1_COLOR_F { r: 0.95, g: 0.98, b: 1.0, a: rim_mid } },
+            D2D1_GRADIENT_STOP { position: 1.0, color: D2D1_COLOR_F { r: 1.0, g: 1.0, b: 1.0, a: rim_bot } },
+        ];
+        let rim_rr = D2D1_ROUNDED_RECT {
+            rect: D2D_RECT_F {
+                left: rect.left + 0.95,
+                top: rect.top + 0.95,
+                right: rect.right - 0.95,
+                bottom: rect.bottom - 0.95,
+            },
+            radiusX: (radius - 0.95).max(1.0),
+            radiusY: (radius - 0.95).max(1.0),
+        };
+        if let Ok(rim_grad) = self.vertical_gradient(rect.top, rect.bottom, &rim_stops) {
+            unsafe {
+                self.rt.DrawRoundedRectangle(&rim_rr, &rim_grad, 1.35 * dpi.min(1.35), None);
+            }
+        }
+
+        // 7. Delicate inner diagonal catchlight bevel for physical 3D glass thickness
+        let inner_stops = [
+            D2D1_GRADIENT_STOP { position: 0.0, color: D2D1_COLOR_F { r: 1.0, g: 1.0, b: 1.0, a: (0.48 * rim_scale).min(0.65) } },
+            D2D1_GRADIENT_STOP { position: 0.45, color: D2D1_COLOR_F { r: 1.0, g: 1.0, b: 1.0, a: 0.04 } },
+            D2D1_GRADIENT_STOP { position: 1.0, color: D2D1_COLOR_F { r: 0.92, g: 0.97, b: 1.0, a: (0.34 * rim_scale).min(0.50) } },
+        ];
+        let inner_rr = D2D1_ROUNDED_RECT {
+            rect: D2D_RECT_F {
+                left: rect.left + 2.0,
+                top: rect.top + 2.0,
+                right: rect.right - 2.0,
+                bottom: rect.bottom - 2.0,
+            },
+            radiusX: (radius - 2.0).max(1.0),
+            radiusY: (radius - 2.0).max(1.0),
+        };
+        if let Ok(in_grad) = self.linear_gradient(
+            D2D_POINT_2F { x: rect.left, y: rect.top },
+            D2D_POINT_2F { x: rect.right, y: rect.bottom },
+            &inner_stops,
+        ) {
+            unsafe {
+                self.rt.DrawRoundedRectangle(&inner_rr, &in_grad, 0.8, None);
+            }
+        }
+    }
+
     /// Creates a premultiplied BGRA Direct2D bitmap from a raw BGRA pixel buffer.
     pub fn create_bitmap_from_bgra(
         &self,
@@ -659,8 +834,9 @@ pub fn capture_blurred_desktop_bgra(
     if width < 4 || height < 4 {
         return None;
     }
-    let bw = ((width + 1) / 2).max(4);
-    let bh = ((height + 1) / 2).max(4);
+    let div = if width > 900 || height > 700 { 4 } else { 2 };
+    let bw = ((width + div - 1) / div).max(4);
+    let bh = ((height + div - 1) / div).max(4);
 
     unsafe {
         let screen_dc = GetDC(HWND::default());
@@ -919,8 +1095,8 @@ pub fn convert_bgra_to_dark_icon(src: &[u8]) -> Vec<u8> {
     out
 }
 
-/// macOS Tahoe 26 **Clear** (Liquid Glass) icon style: luminous crystal monochrome silhouette
-/// with etched glass specular highlights.
+/// macOS Tahoe 26 **Clear** (Liquid Glass) icon style (`dock_05m55s.png` / `dock_05m50s.png`):
+/// luminous frosted-white crystal monochrome silhouette with etched shading depth.
 pub fn convert_bgra_to_clear_glass(src: &[u8], is_dark: bool) -> Vec<u8> {
     let mut out = Vec::with_capacity(src.len());
     for px in src.chunks_exact(4) {
@@ -932,28 +1108,26 @@ pub fn convert_bgra_to_clear_glass(src: &[u8], is_dark: bool) -> Vec<u8> {
         let b = (px[0] as f32 / 255.0 / a).clamp(0.0, 1.0);
         let g = (px[1] as f32 / 255.0 / a).clamp(0.0, 1.0);
         let r = (px[2] as f32 / 255.0 / a).clamp(0.0, 1.0);
-        let lum = 0.2126 * r + 0.7152 * g + 0.0722 * b;
-
-        let (nr, ng, nb, na) = if is_dark {
-            let v = (0.76 + lum * 0.24).clamp(0.0, 1.0);
-            (v * 0.96, v * 0.99, v, a * 0.92)
+        let lum = (0.2126 * r + 0.7152 * g + 0.0722 * b).clamp(0.0, 1.0);
+        // Sculpted crystal frosted-white shading: preserve internal luminance hierarchy!
+        let v = if is_dark {
+            (0.62 + lum.powf(0.85) * 0.38).clamp(0.0, 1.0)
         } else {
-            // Crisp crystalline frosted-white + deep glass contrast like Tahoe Clear icons
-            let v = (0.68 + lum * 0.32).clamp(0.0, 1.0);
-            (v * 0.94, v * 0.98, v, a * 0.94)
+            (0.66 + lum.powf(0.82) * 0.34).clamp(0.0, 1.0)
         };
+        let na = (a * (0.72 + lum * 0.24)).clamp(0.0, 0.96);
 
         let pa = (na * 255.0).round().clamp(0.0, 255.0) as u8;
-        let pb = (nb * na * 255.0).round().clamp(0.0, 255.0) as u8;
-        let pg = (ng * na * 255.0).round().clamp(0.0, 255.0) as u8;
-        let pr = (nr * na * 255.0).round().clamp(0.0, 255.0) as u8;
+        let pb = (v * na * 255.0).round().clamp(0.0, 255.0) as u8;
+        let pg = ((v * 0.99) * na * 255.0).round().clamp(0.0, 255.0) as u8;
+        let pr = ((v * 0.96) * na * 255.0).round().clamp(0.0, 255.0) as u8;
         out.extend_from_slice(&[pb, pg, pr, pa]);
     }
     out
 }
 
-/// macOS Tahoe 26 **Tinted** icon style: translucent glass icon washed harmoniously in the
-/// active System Accent color (matches `t_250.0s.png` Tahoe Blue / Accent tinted Dock!).
+/// macOS Tahoe 26 **Tinted** icon style (`dock_06m05s.png`): translucent crystal icon with
+/// luminous white-tinted highlights harmonized with the active System Accent color.
 pub fn convert_bgra_to_tinted_glass(src: &[u8], accent_rgb: (u8, u8, u8), is_dark: bool) -> Vec<u8> {
     let ar = accent_rgb.0 as f32 / 255.0;
     let ag = accent_rgb.1 as f32 / 255.0;
@@ -971,12 +1145,12 @@ pub fn convert_bgra_to_tinted_glass(src: &[u8], accent_rgb: (u8, u8, u8), is_dar
         let r = (px[2] as f32 / 255.0 / a).clamp(0.0, 1.0);
         let lum = (0.2126 * r + 0.7152 * g + 0.0722 * b).clamp(0.0, 1.0);
 
-        let lift = if is_dark { 0.42 } else { 0.34 };
-        let hi = (lift + lum * (1.0 - lift)).clamp(0.0, 1.0);
-        let nr = (ar * 0.55 + hi * (0.45 + 0.55 * ar)).clamp(0.0, 1.0);
-        let ng = (ag * 0.55 + hi * (0.45 + 0.55 * ag)).clamp(0.0, 1.0);
-        let nb = (ab * 0.55 + hi * (0.45 + 0.55 * ab)).clamp(0.0, 1.0);
-        let na = a * 0.94;
+        let lift = if is_dark { 0.48 } else { 0.42 };
+        let hi = (lift + lum.powf(0.85) * (1.0 - lift)).clamp(0.0, 1.0);
+        let nr = (ar * 0.36 + hi * (0.64 + 0.36 * ar)).clamp(0.0, 1.0);
+        let ng = (ag * 0.36 + hi * (0.64 + 0.36 * ag)).clamp(0.0, 1.0);
+        let nb = (ab * 0.36 + hi * (0.64 + 0.36 * ab)).clamp(0.0, 1.0);
+        let na = (a * (0.76 + lum * 0.22)).clamp(0.0, 0.96);
 
         let pa = (na * 255.0).round().clamp(0.0, 255.0) as u8;
         let pb = (nb * na * 255.0).round().clamp(0.0, 255.0) as u8;

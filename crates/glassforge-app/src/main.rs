@@ -10,18 +10,27 @@ use std::borrow::Cow;
 use std::sync::OnceLock;
 use std::thread;
 
+use glassforge_common::system::{
+    apply_wallpaper_bytes, empty_recycle_bin, restore_original_wallpaper, set_display_brightness_pct,
+    set_master_volume_pct, tile_foreground_window, TILE_CENTER, TILE_FILL, TILE_LEFT, TILE_RIGHT,
+};
 use glassforge_common::taskbar::{
     get_primary_monitor_info, restore_native_windows_shell_fallback,
 };
 use glassforge_common::{
-    GlassConfig, HOST_ACTION_CYCLE_ICON_STYLE, HOST_ACTION_CYCLE_PRESET, HOST_ACTION_OPEN_SPOTLIGHT,
-    HOST_ACTION_OPEN_STUDIO, HOST_ACTION_OPEN_TRAY_MANAGER, HOST_ACTION_QUIT_APP,
-    HOST_ACTION_RESTORE_SHELL, HOST_ACTION_SET_BLUR, HOST_ACTION_SET_DOCK_POSITION,
-    HOST_ACTION_SET_ICON_STYLE, HOST_ACTION_SET_OPACITY, HOST_ACTION_SET_PRESET,
-    HOST_ACTION_TOGGLE_CLEAR_ICONS, HOST_ACTION_TOGGLE_DOCK, HOST_ACTION_TOGGLE_DOCK_AUTOHIDE,
-    HOST_ACTION_TOGGLE_FOCUS, HOST_ACTION_TOGGLE_MENUBAR, HOST_ACTION_TOGGLE_MENUBAR_TRANSPARENT,
-    HOST_ACTION_TOGGLE_THEME, HOST_ACTION_TOGGLE_WINDOWS, ICON_STYLE_CLEAR, ICON_STYLE_DEFAULT,
-    THEME_DARK, THEME_LIGHT,
+    GlassConfig, HOST_ACTION_CYCLE_ICON_STYLE, HOST_ACTION_CYCLE_PRESET, HOST_ACTION_EMPTY_TRASH,
+    HOST_ACTION_OPEN_ABOUT_MAC, HOST_ACTION_OPEN_APP_SWITCHER, HOST_ACTION_OPEN_LAUNCHPAD,
+    HOST_ACTION_OPEN_MISSION_CONTROL, HOST_ACTION_OPEN_SPOTLIGHT, HOST_ACTION_OPEN_STUDIO,
+    HOST_ACTION_OPEN_TRAY_MANAGER, HOST_ACTION_QUIT_APP, HOST_ACTION_RESTORE_SHELL,
+    HOST_ACTION_SET_BLUR, HOST_ACTION_SET_BRIGHTNESS, HOST_ACTION_SET_CC_STYLE,
+    HOST_ACTION_SET_DOCK_POSITION, HOST_ACTION_SET_ICON_STYLE, HOST_ACTION_SET_OPACITY,
+    HOST_ACTION_SET_PRESET, HOST_ACTION_SET_STACK_VIEW, HOST_ACTION_SET_VOLUME,
+    HOST_ACTION_TILE_WINDOW, HOST_ACTION_TOGGLE_APPLY_WALLPAPER, HOST_ACTION_TOGGLE_CLEAR_ICONS,
+    HOST_ACTION_TOGGLE_DOCK, HOST_ACTION_TOGGLE_DOCK_AUTOHIDE, HOST_ACTION_TOGGLE_FOCUS,
+    HOST_ACTION_TOGGLE_MENUBAR, HOST_ACTION_TOGGLE_MENUBAR_TRANSPARENT,
+    HOST_ACTION_TOGGLE_NOTIFICATIONS, HOST_ACTION_TOGGLE_STAGE_MANAGER, HOST_ACTION_TOGGLE_THEME,
+    HOST_ACTION_TOGGLE_WINDOWS, ICON_STYLE_CLEAR, ICON_STYLE_DEFAULT, THEME_DARK, THEME_LIGHT,
+    WALLPAPER_ALPINE, WALLPAPER_TAHOE_WAVE,
 };
 use serde::{Deserialize, Serialize};
 use tao::dpi::{LogicalPosition, LogicalSize, Position, Size};
@@ -47,9 +56,9 @@ use wry::{WebContext, WebViewBuilder};
 
 use crate::config::{load_config, save_config};
 use crate::dll_bridge::{DllPipeline, PipelineTelemetry};
-use crate::ui_html::{build_studio_html, TAHOE_WAVE_JPG, WALLPAPER_PNG};
+use crate::ui_html::{build_studio_html, MACOS_MESH_JPG, TAHOE_WAVE_JPG, WALLPAPER_PNG};
 
-const WINDOW_TITLE: &str = "GlassForge — Windows 11 to macOS Tahoe 26 Liquid Glass";
+const WINDOW_TITLE: &str = "GlassForge — Windows 11 to macOS Liquid Glass";
 
 #[derive(Debug)]
 enum UserEvent {
@@ -58,6 +67,12 @@ enum UserEvent {
     EmergencyRestore,
     ToggleStudioHotkey,
     ToggleSpotlightHotkey,
+    ToggleLaunchpadHotkey,
+    ToggleMissionControlHotkey,
+    ToggleAppSwitcherHotkey,
+    ToggleStageManagerHotkey,
+    ToggleNotificationsHotkey,
+    TileWindowHotkey(u32),
 }
 
 static EVENT_PROXY: OnceLock<EventLoopProxy<UserEvent>> = OnceLock::new();
@@ -85,6 +100,13 @@ struct IpcMessage {
     menubar_transparent: Option<bool>,
     enable_spotlight: Option<bool>,
     wallpaper_style: Option<u32>,
+    control_center_style: Option<u32>,
+    stage_manager: Option<bool>,
+    apply_wallpaper: Option<bool>,
+    show_siri_icon: Option<bool>,
+    downloads_stack_view: Option<u32>,
+    dock_show_launchpad: Option<bool>,
+    dock_show_downloads: Option<bool>,
     dock_size: Option<u32>,
     dock_pos: Option<String>,
     magnify: Option<bool>,
@@ -126,6 +148,13 @@ struct JsConfigPayload {
     menubar_transparent: bool,
     enable_spotlight: bool,
     wallpaper_style: u32,
+    control_center_style: u32,
+    stage_manager: bool,
+    apply_wallpaper: bool,
+    show_siri_icon: bool,
+    downloads_stack_view: u32,
+    dock_show_launchpad: bool,
+    dock_show_downloads: bool,
     applied: bool,
     dock_size: u32,
     dock_pos: String,
@@ -179,6 +208,13 @@ impl From<&GlassConfig> for JsConfigPayload {
             menubar_transparent: c.menubar_transparent != 0,
             enable_spotlight: c.enable_spotlight != 0,
             wallpaper_style: c.wallpaper_style,
+            control_center_style: c.control_center_style,
+            stage_manager: c.stage_manager_enabled != 0,
+            apply_wallpaper: c.apply_wallpaper != 0,
+            show_siri_icon: c.show_siri_icon != 0,
+            downloads_stack_view: c.downloads_stack_view,
+            dock_show_launchpad: c.dock_show_launchpad != 0,
+            dock_show_downloads: c.dock_show_downloads != 0,
             applied: c.applied != 0,
             dock_size: c.dock_icon_size,
             dock_pos: c.dock_pos_key().to_string(),
@@ -208,8 +244,22 @@ impl From<&GlassConfig> for JsConfigPayload {
     }
 }
 
+fn sync_desktop_wallpaper(cfg: &GlassConfig) {
+    if cfg.applied != 0 && cfg.apply_wallpaper != 0 {
+        let (bytes, name) = match cfg.wallpaper_style {
+            WALLPAPER_TAHOE_WAVE => (TAHOE_WAVE_JPG, "glassforge_tahoe_wave.jpg"),
+            WALLPAPER_ALPINE => (WALLPAPER_PNG, "glassforge_alpine.png"),
+            _ => (MACOS_MESH_JPG, "glassforge_macos_mesh.jpg"),
+        };
+        let _ = apply_wallpaper_bytes(bytes, name);
+    } else {
+        restore_original_wallpaper();
+    }
+}
+
 fn emergency_show_taskbars() {
     restore_native_windows_shell_fallback();
+    restore_original_wallpaper();
 }
 
 fn install_panic_safety_hook() {
@@ -253,7 +303,7 @@ fn detect_env_badge() -> String {
     )
     .filter(|s| !s.is_empty())
     .unwrap_or_else(|| "24H2".to_string());
-    format!("v2.1.0 · Tahoe 26 · Rust · Win11 {}", display_ver)
+    format!("v3.0 · Rust · Win11 {}", display_ver)
 }
 
 fn detect_resolution() -> String {
@@ -333,38 +383,50 @@ fn spawn_global_hotkeys_thread(proxy: EventLoopProxy<UserEvent>) {
     let _ = thread::Builder::new()
         .name("glassforge-hotkeys".into())
         .spawn(move || unsafe {
-            // Ctrl + Alt + Shift + R => Emergency Restore Win11 Shell
-            let restore_ok =
-                RegisterHotKey(HWND::default(), 9001, MOD_CONTROL | MOD_ALT | MOD_SHIFT, 0x52)
-                    .is_ok();
-            // Ctrl + Alt + G => Open / Focus GlassForge Workbench
-            let studio_ok =
-                RegisterHotKey(HWND::default(), 9002, MOD_CONTROL | MOD_ALT, 0x47).is_ok();
-            // Ctrl + Alt + Space => Toggle macOS Tahoe 26 Liquid Glass Spotlight
-            let spot_ok =
-                RegisterHotKey(HWND::default(), 9003, MOD_CONTROL | MOD_ALT, 0x20).is_ok();
-
-            if restore_ok || studio_ok || spot_ok {
+            let keys: &[(i32, windows::Win32::UI::Input::KeyboardAndMouse::HOT_KEY_MODIFIERS, u32)] = &[
+                (9001, MOD_CONTROL | MOD_ALT | MOD_SHIFT, 0x52), // Ctrl+Alt+Shift+R: Emergency Restore
+                (9002, MOD_CONTROL | MOD_ALT, 0x47),             // Ctrl+Alt+G: GlassForge Studio
+                (9003, MOD_CONTROL | MOD_ALT, 0x20),             // Ctrl+Alt+Space: Spotlight Search
+                (9004, MOD_CONTROL | MOD_ALT, 0x4C),             // Ctrl+Alt+L: Launchpad
+                (9005, MOD_CONTROL | MOD_ALT, 0x26),             // Ctrl+Alt+Up: Mission Control
+                (9006, MOD_CONTROL | MOD_ALT, 0x41),             // Ctrl+Alt+A: App Switcher (Cmd+Tab pill)
+                (9007, MOD_CONTROL | MOD_ALT, 0x53),             // Ctrl+Alt+S: Stage Manager
+                (9008, MOD_CONTROL | MOD_ALT, 0x25),             // Ctrl+Alt+Left: Tile Left
+                (9009, MOD_CONTROL | MOD_ALT, 0x27),             // Ctrl+Alt+Right: Tile Right
+                (9010, MOD_CONTROL | MOD_ALT, 0x0D),             // Ctrl+Alt+Enter: Fill Screen
+                (9011, MOD_CONTROL | MOD_ALT, 0x4E),             // Ctrl+Alt+N: Notification Center
+                (9012, MOD_CONTROL | MOD_ALT, 0x43),             // Ctrl+Alt+C: Center Window
+                (9013, MOD_CONTROL | MOD_ALT, 0x46),             // Ctrl+Alt+F: Fill Screen
+            ];
+            let mut registered = Vec::new();
+            for &(id, mods, vk) in keys {
+                if RegisterHotKey(HWND::default(), id, mods, vk).is_ok() {
+                    registered.push(id);
+                }
+            }
+            if !registered.is_empty() {
                 let mut msg = MSG::default();
                 while GetMessageW(&mut msg, HWND::default(), 0, 0).as_bool() {
                     if msg.message == WM_HOTKEY {
-                        if msg.wParam.0 == 9001 {
-                            let _ = proxy.send_event(UserEvent::EmergencyRestore);
-                        } else if msg.wParam.0 == 9002 {
-                            let _ = proxy.send_event(UserEvent::ToggleStudioHotkey);
-                        } else if msg.wParam.0 == 9003 {
-                            let _ = proxy.send_event(UserEvent::ToggleSpotlightHotkey);
+                        match msg.wParam.0 {
+                            9001 => { let _ = proxy.send_event(UserEvent::EmergencyRestore); }
+                            9002 => { let _ = proxy.send_event(UserEvent::ToggleStudioHotkey); }
+                            9003 => { let _ = proxy.send_event(UserEvent::ToggleSpotlightHotkey); }
+                            9004 => { let _ = proxy.send_event(UserEvent::ToggleLaunchpadHotkey); }
+                            9005 => { let _ = proxy.send_event(UserEvent::ToggleMissionControlHotkey); }
+                            9006 => { let _ = proxy.send_event(UserEvent::ToggleAppSwitcherHotkey); }
+                            9007 => { let _ = proxy.send_event(UserEvent::ToggleStageManagerHotkey); }
+                            9008 => { let _ = proxy.send_event(UserEvent::TileWindowHotkey(TILE_LEFT)); }
+                            9009 => { let _ = proxy.send_event(UserEvent::TileWindowHotkey(TILE_RIGHT)); }
+                            9010 | 9013 => { let _ = proxy.send_event(UserEvent::TileWindowHotkey(TILE_FILL)); }
+                            9011 => { let _ = proxy.send_event(UserEvent::ToggleNotificationsHotkey); }
+                            9012 => { let _ = proxy.send_event(UserEvent::TileWindowHotkey(TILE_CENTER)); }
+                            _ => {}
                         }
                     }
                 }
-                if restore_ok {
-                    let _ = UnregisterHotKey(HWND::default(), 9001);
-                }
-                if studio_ok {
-                    let _ = UnregisterHotKey(HWND::default(), 9002);
-                }
-                if spot_ok {
-                    let _ = UnregisterHotKey(HWND::default(), 9003);
+                for id in registered {
+                    let _ = UnregisterHotKey(HWND::default(), id);
                 }
             }
         });
@@ -442,10 +504,10 @@ fn main() {
     let dpi = mon.dpi_scale.max(1.0) as f64;
     let logical_w = mon.width as f64 / dpi;
     let logical_h = mon.height as f64 / dpi;
-    let win_w = (logical_w - 64.0).clamp(900.0, 1280.0);
-    let win_h = (logical_h - 110.0).clamp(560.0, 840.0);
+    let win_w = (logical_w - 64.0).clamp(920.0, 1300.0);
+    let win_h = (logical_h - 104.0).clamp(580.0, 860.0);
     let win_x = ((logical_w - win_w) * 0.5).max(16.0);
-    let win_y = 36.0;
+    let win_y = 34.0;
 
     let mut builder = WindowBuilder::new()
         .with_title(WINDOW_TITLE)
@@ -493,7 +555,14 @@ fn main() {
     let webview = WebViewBuilder::with_web_context(&mut web_context)
         .with_custom_protocol("glassforge".into(), move |_webview_id, request| {
             let path = request.uri().path();
-            if path == "/tahoe-wave.jpg" {
+            if path == "/macos-mesh.jpg" {
+                Response::builder()
+                    .status(200)
+                    .header("Content-Type", "image/jpeg")
+                    .header("Cache-Control", "max-age=3600")
+                    .body(Cow::Borrowed(MACOS_MESH_JPG))
+                    .unwrap()
+            } else if path == "/tahoe-wave.jpg" {
                 Response::builder()
                     .status(200)
                     .header("Content-Type", "image/jpeg")
@@ -532,6 +601,7 @@ fn main() {
     if auto_apply {
         cfg.applied = 1;
         let _ = pipeline.apply(&cfg);
+        sync_desktop_wallpaper(&cfg);
     }
 
     event_loop.run(move |event, _, control_flow| {
@@ -546,6 +616,7 @@ fn main() {
                     window.set_visible(false);
                 } else {
                     pipeline.shutdown_all();
+                    restore_original_wallpaper();
                     *control_flow = ControlFlow::Exit;
                 }
             }
@@ -560,6 +631,41 @@ fn main() {
                 if pipeline.is_applied() && cfg.enable_menubar != 0 && cfg.enable_spotlight != 0 {
                     pipeline.toggle_spotlight();
                 }
+            }
+
+            Event::UserEvent(UserEvent::ToggleLaunchpadHotkey) => {
+                if pipeline.is_applied() && cfg.enable_dock != 0 {
+                    pipeline.toggle_launchpad();
+                }
+            }
+
+            Event::UserEvent(UserEvent::ToggleMissionControlHotkey) => {
+                if pipeline.is_applied() && cfg.enable_dock != 0 {
+                    pipeline.toggle_mission_control();
+                }
+            }
+
+            Event::UserEvent(UserEvent::ToggleAppSwitcherHotkey) => {
+                if pipeline.is_applied() && cfg.enable_dock != 0 {
+                    pipeline.toggle_app_switcher();
+                }
+            }
+
+            Event::UserEvent(UserEvent::ToggleStageManagerHotkey) => {
+                cfg.stage_manager_enabled = u32::from(cfg.stage_manager_enabled == 0);
+                save_config(&cfg);
+                let tel = pipeline.update_if_applied(&cfg);
+                sync_ui(&webview, &cfg, tel, &resolution, &env_badge, false, None);
+            }
+
+            Event::UserEvent(UserEvent::ToggleNotificationsHotkey) => {
+                if pipeline.is_applied() && cfg.enable_menubar != 0 {
+                    pipeline.toggle_notifications();
+                }
+            }
+
+            Event::UserEvent(UserEvent::TileWindowHotkey(mode)) => {
+                tile_foreground_window(mode, cfg.enable_menubar != 0, cfg.enable_dock != 0);
             }
 
             Event::UserEvent(UserEvent::EmergencyRestore) => {
@@ -590,6 +696,72 @@ fn main() {
                     if pipeline.is_applied() && cfg.enable_menubar != 0 {
                         pipeline.toggle_spotlight();
                     }
+                }
+                HOST_ACTION_OPEN_LAUNCHPAD => {
+                    if pipeline.is_applied() && cfg.enable_dock != 0 {
+                        pipeline.toggle_launchpad();
+                    }
+                }
+                HOST_ACTION_OPEN_MISSION_CONTROL => {
+                    if pipeline.is_applied() && cfg.enable_dock != 0 {
+                        pipeline.toggle_mission_control();
+                    }
+                }
+                HOST_ACTION_OPEN_APP_SWITCHER => {
+                    if pipeline.is_applied() && cfg.enable_dock != 0 {
+                        pipeline.toggle_app_switcher();
+                    }
+                }
+                HOST_ACTION_OPEN_ABOUT_MAC => {
+                    if pipeline.is_applied() && cfg.enable_menubar != 0 {
+                        pipeline.open_about_mac();
+                    }
+                }
+                HOST_ACTION_TOGGLE_NOTIFICATIONS => {
+                    if pipeline.is_applied() && cfg.enable_menubar != 0 {
+                        pipeline.toggle_notifications();
+                    }
+                }
+                HOST_ACTION_TOGGLE_STAGE_MANAGER => {
+                    cfg.stage_manager_enabled = u32::from(cfg.stage_manager_enabled == 0);
+                    save_config(&cfg);
+                    let tel = pipeline.update_if_applied(&cfg);
+                    sync_ui(&webview, &cfg, tel, &resolution, &env_badge, false, None);
+                }
+                HOST_ACTION_TILE_WINDOW => {
+                    tile_foreground_window(param, cfg.enable_menubar != 0, cfg.enable_dock != 0);
+                }
+                HOST_ACTION_SET_VOLUME => {
+                    let _ = set_master_volume_pct(param.min(100));
+                }
+                HOST_ACTION_SET_BRIGHTNESS => {
+                    cfg.display_brightness = param.clamp(20, 100);
+                    let _ = set_display_brightness_pct(cfg.display_brightness);
+                    save_config(&cfg);
+                    let tel = pipeline.telemetry();
+                    sync_ui(&webview, &cfg, tel, &resolution, &env_badge, false, None);
+                }
+                HOST_ACTION_SET_CC_STYLE => {
+                    cfg.control_center_style = param.min(1);
+                    save_config(&cfg);
+                    let tel = pipeline.update_if_applied(&cfg);
+                    sync_ui(&webview, &cfg, tel, &resolution, &env_badge, false, None);
+                }
+                HOST_ACTION_TOGGLE_APPLY_WALLPAPER => {
+                    cfg.apply_wallpaper = u32::from(cfg.apply_wallpaper == 0);
+                    save_config(&cfg);
+                    sync_desktop_wallpaper(&cfg);
+                    let tel = pipeline.telemetry();
+                    sync_ui(&webview, &cfg, tel, &resolution, &env_badge, false, None);
+                }
+                HOST_ACTION_SET_STACK_VIEW => {
+                    cfg.downloads_stack_view = param.min(2);
+                    save_config(&cfg);
+                    let tel = pipeline.update_if_applied(&cfg);
+                    sync_ui(&webview, &cfg, tel, &resolution, &env_badge, false, None);
+                }
+                HOST_ACTION_EMPTY_TRASH => {
+                    empty_recycle_bin();
                 }
                 HOST_ACTION_RESTORE_SHELL => {
                     cfg.applied = 0;
@@ -740,6 +912,7 @@ fn main() {
                         cfg.applied = 1;
                         save_config(&cfg);
                         let tel = pipeline.apply(&cfg);
+                        sync_desktop_wallpaper(&cfg);
                         sync_ui(&webview, &cfg, tel, &resolution, &env_badge, false, None);
                     }
                     "restore" => {
@@ -752,6 +925,26 @@ fn main() {
                     "toggle_spotlight" => {
                         if pipeline.is_applied() && cfg.enable_menubar != 0 {
                             pipeline.toggle_spotlight();
+                        }
+                    }
+                    "toggle_launchpad" => {
+                        if pipeline.is_applied() && cfg.enable_dock != 0 {
+                            pipeline.toggle_launchpad();
+                        }
+                    }
+                    "toggle_mission_control" => {
+                        if pipeline.is_applied() && cfg.enable_dock != 0 {
+                            pipeline.toggle_mission_control();
+                        }
+                    }
+                    "toggle_notifications" => {
+                        if pipeline.is_applied() && cfg.enable_menubar != 0 {
+                            pipeline.toggle_notifications();
+                        }
+                    }
+                    "open_about_mac" => {
+                        if pipeline.is_applied() && cfg.enable_menubar != 0 {
+                            pipeline.open_about_mac();
                         }
                     }
                     "restart_daemon" => {
@@ -809,27 +1002,14 @@ fn main() {
                         sync_ui(&webview, &cfg, tel, &resolution, &env_badge, false, None);
                     }
                     "update_config" => {
-                        if let Some(p) = msg.preset {
-                            cfg.preset = GlassConfig::preset_from_key(&p);
-                        }
-                        if let Some(v) = msg.blur {
-                            cfg.blur_sigma = v;
-                        }
-                        if let Some(v) = msg.radius {
-                            cfg.corner_radius = v;
-                        }
-                        if let Some(v) = msg.opacity {
-                            cfg.opacity_percent = v;
-                        }
-                        if let Some(v) = msg.windows {
-                            cfg.enable_windows = u32::from(v);
-                        }
-                        if let Some(v) = msg.menubar {
-                            cfg.enable_menubar = u32::from(v);
-                        }
-                        if let Some(v) = msg.dock {
-                            cfg.enable_dock = u32::from(v);
-                        }
+                        let prev_wp = (cfg.apply_wallpaper, cfg.wallpaper_style);
+                        if let Some(p) = msg.preset { cfg.preset = GlassConfig::preset_from_key(&p); }
+                        if let Some(v) = msg.blur { cfg.blur_sigma = v; }
+                        if let Some(v) = msg.radius { cfg.corner_radius = v; }
+                        if let Some(v) = msg.opacity { cfg.opacity_percent = v; }
+                        if let Some(v) = msg.windows { cfg.enable_windows = u32::from(v); }
+                        if let Some(v) = msg.menubar { cfg.enable_menubar = u32::from(v); }
+                        if let Some(v) = msg.dock { cfg.enable_dock = u32::from(v); }
                         if let Some(st) = msg.icon_style {
                             cfg.icon_style = GlassConfig::icon_style_from_key(&st);
                             cfg.clear_glass_icons = u32::from(cfg.icon_style == ICON_STYLE_CLEAR);
@@ -837,89 +1017,45 @@ fn main() {
                             cfg.icon_style = if v { ICON_STYLE_CLEAR } else { ICON_STYLE_DEFAULT };
                             cfg.clear_glass_icons = u32::from(v);
                         }
-                        if let Some(v) = msg.menubar_transparent {
-                            cfg.menubar_transparent = u32::from(v);
-                        }
-                        if let Some(v) = msg.enable_spotlight {
-                            cfg.enable_spotlight = u32::from(v);
-                        }
-                        if let Some(v) = msg.wallpaper_style {
-                            cfg.wallpaper_style = v;
-                        }
-                        if let Some(v) = msg.dock_size {
-                            cfg.dock_icon_size = v;
-                        }
-                        if let Some(v) = msg.dock_pos {
-                            cfg.dock_position = GlassConfig::dock_pos_from_key(&v);
-                        }
-                        if let Some(v) = msg.magnify {
-                            cfg.dock_magnification = u32::from(v);
-                        }
-                        if let Some(v) = msg.wave_scale {
-                            cfg.dock_wave_scale_pct = v;
-                        }
-                        if let Some(v) = msg.autohide {
-                            cfg.dock_autohide = u32::from(v);
-                        }
-                        if let Some(v) = msg.minimize_effect {
-                            cfg.minimize_effect = GlassConfig::minimize_effect_from_key(&v);
-                        }
-                        if let Some(v) = msg.minimize_duration {
-                            cfg.minimize_duration_ms = v;
-                        }
-                        if let Some(v) = msg.minimize_easing {
-                            cfg.minimize_easing = GlassConfig::easing_from_key(&v);
-                        }
-                        if let Some(v) = msg.genie_mesh {
-                            cfg.genie_mesh_rows = v;
-                        }
-                        if let Some(v) = msg.theme_mode {
-                            cfg.theme_mode = GlassConfig::theme_mode_from_key(&v);
-                        }
-                        if let Some(v) = msg.accent {
-                            cfg.accent_color = GlassConfig::accent_from_key(&v);
-                        }
-                        if let Some(v) = msg.reduce_transparency {
-                            cfg.reduce_transparency = u32::from(v);
-                        }
-                        if let Some(v) = msg.focus_mode {
-                            cfg.focus_mode = u32::from(v);
-                        }
-                        if let Some(v) = msg.kawase_passes {
-                            cfg.kawase_passes = v;
-                        }
-                        if let Some(v) = msg.specular_rim {
-                            cfg.specular_rim_pct = v;
-                        }
-                        if let Some(v) = msg.menubar_blur {
-                            cfg.menubar_blur = v;
-                        }
-                        if let Some(v) = msg.tray_spacing {
-                            cfg.tray_icon_spacing = v;
-                        }
-                        if let Some(v) = msg.tray_mask {
-                            cfg.tray_mask = v;
-                        }
-                        if let Some(v) = msg.tray_monochrome {
-                            cfg.tray_monochrome = u32::from(v);
-                        }
-                        if let Some(v) = msg.tray_collapse {
-                            cfg.tray_auto_collapse = u32::from(v);
-                        }
-                        if let Some(v) = msg.display_brightness {
-                            cfg.display_brightness = v;
-                        }
-                        if let Some(v) = msg.dwm_hook_mask {
-                            cfg.dwm_hook_mask = v;
-                        }
-                        if let Some(v) = msg.dock_hook_mask {
-                            cfg.dock_hook_mask = v;
-                        }
-                        if let Some(v) = msg.menubar_hook_mask {
-                            cfg.menubar_hook_mask = v;
-                        }
+                        if let Some(v) = msg.menubar_transparent { cfg.menubar_transparent = u32::from(v); }
+                        if let Some(v) = msg.enable_spotlight { cfg.enable_spotlight = u32::from(v); }
+                        if let Some(v) = msg.wallpaper_style { cfg.wallpaper_style = v; }
+                        if let Some(v) = msg.control_center_style { cfg.control_center_style = v; }
+                        if let Some(v) = msg.stage_manager { cfg.stage_manager_enabled = u32::from(v); }
+                        if let Some(v) = msg.apply_wallpaper { cfg.apply_wallpaper = u32::from(v); }
+                        if let Some(v) = msg.show_siri_icon { cfg.show_siri_icon = u32::from(v); }
+                        if let Some(v) = msg.downloads_stack_view { cfg.downloads_stack_view = v; }
+                        if let Some(v) = msg.dock_show_launchpad { cfg.dock_show_launchpad = u32::from(v); }
+                        if let Some(v) = msg.dock_show_downloads { cfg.dock_show_downloads = u32::from(v); }
+                        if let Some(v) = msg.dock_size { cfg.dock_icon_size = v; }
+                        if let Some(v) = msg.dock_pos { cfg.dock_position = GlassConfig::dock_pos_from_key(&v); }
+                        if let Some(v) = msg.magnify { cfg.dock_magnification = u32::from(v); }
+                        if let Some(v) = msg.wave_scale { cfg.dock_wave_scale_pct = v; }
+                        if let Some(v) = msg.autohide { cfg.dock_autohide = u32::from(v); }
+                        if let Some(v) = msg.minimize_effect { cfg.minimize_effect = GlassConfig::minimize_effect_from_key(&v); }
+                        if let Some(v) = msg.minimize_duration { cfg.minimize_duration_ms = v; }
+                        if let Some(v) = msg.minimize_easing { cfg.minimize_easing = GlassConfig::easing_from_key(&v); }
+                        if let Some(v) = msg.genie_mesh { cfg.genie_mesh_rows = v; }
+                        if let Some(v) = msg.theme_mode { cfg.theme_mode = GlassConfig::theme_mode_from_key(&v); }
+                        if let Some(v) = msg.accent { cfg.accent_color = GlassConfig::accent_from_key(&v); }
+                        if let Some(v) = msg.reduce_transparency { cfg.reduce_transparency = u32::from(v); }
+                        if let Some(v) = msg.focus_mode { cfg.focus_mode = u32::from(v); }
+                        if let Some(v) = msg.kawase_passes { cfg.kawase_passes = v; }
+                        if let Some(v) = msg.specular_rim { cfg.specular_rim_pct = v; }
+                        if let Some(v) = msg.menubar_blur { cfg.menubar_blur = v; }
+                        if let Some(v) = msg.tray_spacing { cfg.tray_icon_spacing = v; }
+                        if let Some(v) = msg.tray_mask { cfg.tray_mask = v; }
+                        if let Some(v) = msg.tray_monochrome { cfg.tray_monochrome = u32::from(v); }
+                        if let Some(v) = msg.tray_collapse { cfg.tray_auto_collapse = u32::from(v); }
+                        if let Some(v) = msg.display_brightness { cfg.display_brightness = v; }
+                        if let Some(v) = msg.dwm_hook_mask { cfg.dwm_hook_mask = v; }
+                        if let Some(v) = msg.dock_hook_mask { cfg.dock_hook_mask = v; }
+                        if let Some(v) = msg.menubar_hook_mask { cfg.menubar_hook_mask = v; }
                         cfg.clamp_all();
                         save_config(&cfg);
+                        if prev_wp != (cfg.apply_wallpaper, cfg.wallpaper_style) {
+                            sync_desktop_wallpaper(&cfg);
+                        }
                         let tel = pipeline.update_if_applied(&cfg);
                         sync_ui(&webview, &cfg, tel, &resolution, &env_badge, false, None);
                     }

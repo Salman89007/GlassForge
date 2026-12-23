@@ -2,14 +2,20 @@ use std::mem::size_of;
 use std::sync::OnceLock;
 
 use glassforge_common::graphics::GlassCanvas;
+use glassforge_common::icons::{
+    draw_apple_logo, draw_battery_capsule, draw_bluetooth_rune, draw_control_center_icon,
+    draw_magnifying_glass, draw_mute_slash, draw_siri_orb, draw_speaker_icon, draw_wifi_signal,
+};
+use glassforge_common::system::open_shell_target;
 use glassforge_common::taskbar::{
     compute_tahoe_menubar_height, compute_tahoe_work_area, fit_all_open_windows_to_work_area,
     get_primary_monitor_info, get_work_area,
 };
 use glassforge_common::{
-    GlassConfig, HOST_ACTION_OPEN_STUDIO, ICON_STYLE_CLEAR, ICON_STYLE_DARK, ICON_STYLE_DEFAULT,
-    ICON_STYLE_TINTED, PRESET_CLEAR, PRESET_MIDNIGHT, PRESET_TINTED, TRAY_BIT_BLUETOOTH,
-    TRAY_BIT_GLASSFORGE, TRAY_BIT_ONEDRIVE, TRAY_BIT_SECURITY, TRAY_BIT_VOLUME, TRAY_BIT_WIFI,
+    GlassConfig, CC_STYLE_MACOS, CC_STYLE_TAHOE_MODULAR, HOST_ACTION_OPEN_STUDIO,
+    ICON_STYLE_CLEAR, ICON_STYLE_DARK, ICON_STYLE_DEFAULT, ICON_STYLE_TINTED, PRESET_CLEAR,
+    PRESET_MIDNIGHT, PRESET_TINTED, TRAY_BIT_BLUETOOTH, TRAY_BIT_GLASSFORGE, TRAY_BIT_ONEDRIVE,
+    TRAY_BIT_SECURITY, TRAY_BIT_VOLUME, TRAY_BIT_WIFI,
 };
 use windows::core::{w, PCWSTR};
 use windows::Win32::Foundation::{HINSTANCE, HWND, LPARAM, LRESULT, RECT, WPARAM};
@@ -19,7 +25,7 @@ use windows::Win32::Graphics::Direct2D::Common::{
 use windows::Win32::Graphics::Direct2D::{D2D1_ELLIPSE, D2D1_ROUNDED_RECT};
 use windows::Win32::Graphics::DirectWrite::{
     DWRITE_FONT_WEIGHT_BOLD, DWRITE_FONT_WEIGHT_MEDIUM, DWRITE_FONT_WEIGHT_SEMI_BOLD,
-    DWRITE_PARAGRAPH_ALIGNMENT_CENTER, DWRITE_TEXT_ALIGNMENT_CENTER, DWRITE_TEXT_ALIGNMENT_LEADING,
+    DWRITE_PARAGRAPH_ALIGNMENT_CENTER, DWRITE_TEXT_ALIGNMENT_CENTER,
     DWRITE_TEXT_ALIGNMENT_TRAILING,
 };
 use windows::Win32::System::LibraryLoader::GetModuleHandleW;
@@ -28,27 +34,31 @@ use windows::Win32::UI::Input::KeyboardAndMouse::{
     TrackMouseEvent, TME_LEAVE, TRACKMOUSEEVENT,
 };
 use windows::Win32::UI::Shell::{
-    SHAppBarMessage, ShellExecuteW, ABE_TOP, ABM_NEW, ABM_QUERYPOS, ABM_REMOVE, ABM_SETPOS,
-    ABN_POSCHANGED, APPBARDATA,
+    SHAppBarMessage, ABE_TOP, ABM_NEW, ABM_QUERYPOS, ABM_REMOVE, ABM_SETPOS, ABN_POSCHANGED,
+    APPBARDATA,
 };
 use windows::Win32::UI::WindowsAndMessaging::{
     CreateWindowExW, DefWindowProcW, DestroyWindow, GetWindowLongPtrW, GetWindowRect, KillTimer,
     LoadCursorW, PostQuitMessage, RegisterClassW, SetTimer, SetWindowLongPtrW, SetWindowPos,
-    CS_HREDRAW, CS_VREDRAW, GWLP_USERDATA, HWND_TOPMOST, IDC_ARROW, SWP_NOACTIVATE, SW_SHOW,
-    WM_APP, WM_DESTROY, WM_LBUTTONDOWN, WM_MOUSEMOVE, WM_TIMER, WNDCLASSW, WS_EX_LAYERED,
+    CS_HREDRAW, CS_VREDRAW, GWLP_USERDATA, HWND_TOPMOST, IDC_ARROW, SWP_NOACTIVATE, WM_APP,
+    WM_DESTROY, WM_LBUTTONDOWN, WM_MOUSEMOVE, WM_TIMER, WNDCLASSW, WS_EX_LAYERED,
     WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW, WS_EX_TOPMOST, WS_POPUP, WS_VISIBLE,
 };
 
+use crate::about_mac::AboutMacWindow;
 use crate::control_center::ControlCenterWindow;
 use crate::dispatch_host_action;
-use crate::glass_menu::{GlassMenuItem, GlassMenuPopup};
+use crate::glass_menu::{GlassMenuItem, GlassMenuPopup, PopupKind};
+use crate::notification_center::NotificationCenterWindow;
 use crate::spotlight::SpotlightWindow;
 use crate::system_info::{query_system_snapshot, SystemSnapshot};
 
 pub const WM_MENUBAR_UPDATE: u32 = WM_APP + 10;
 pub const WM_MENUBAR_STOP: u32 = WM_APP + 11;
-pub const WM_MENUBAR_SPOTLIGHT: u32 = WM_APP + 13;
 const WM_APPBAR_CALLBACK: u32 = WM_APP + 12;
+pub const WM_MENUBAR_SPOTLIGHT: u32 = WM_APP + 13;
+pub const WM_MENUBAR_ABOUT_MAC: u32 = WM_APP + 14;
+pub const WM_MENUBAR_NOTIFICATIONS: u32 = WM_APP + 15;
 
 const MENUBAR_CLASS: PCWSTR = w!("GlassForgeMenuBarWnd");
 const TIMER_REFRESH: usize = 101;
@@ -66,6 +76,8 @@ pub struct MenuBarState {
     appbar_registered: bool,
     canvas: Option<GlassCanvas>,
     control_center: Option<ControlCenterWindow>,
+    notification_center: Option<NotificationCenterWindow>,
+    about_mac: Option<AboutMacWindow>,
     glass_menu: Option<GlassMenuPopup>,
     spotlight: Option<SpotlightWindow>,
     hover_item: i32,
@@ -78,8 +90,6 @@ fn s(v: f32, dpi: f32) -> f32 {
     (v * dpi).round()
 }
 
-/// Registers `GlassForgeMenuBarWnd` as a real native Windows Top AppBar (`ABE_TOP`) so Windows
-/// reserves the exact 28px (DPI-scaled) macOS Tahoe 26 top Menu Bar zone cleanly.
 unsafe fn register_or_position_top_appbar(hwnd: HWND, st: &mut MenuBarState) {
     let mon = get_primary_monitor_info();
     let dpi = mon.dpi_scale.clamp(1.0, 2.5);
@@ -181,7 +191,6 @@ pub fn run_menubar_loop(
         let dpi = mon.dpi_scale.clamp(1.0, 2.5);
         let bar_h = compute_tahoe_menubar_height(dpi);
 
-        // WS_EX_LAYERED gives true macOS Tahoe 26 completely transparent borderless rendering!
         let Ok(hwnd) = CreateWindowExW(
             WS_EX_LAYERED | WS_EX_TOPMOST | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE,
             MENUBAR_CLASS,
@@ -200,8 +209,13 @@ pub fn run_menubar_loop(
             return;
         };
 
-        let snapshot = query_system_snapshot("Finder");
+        let snapshot = query_system_snapshot(
+            &SystemSnapshot::default(),
+            initial_config.display_brightness,
+        );
         let cc = ControlCenterWindow::new(initial_config, snapshot.clone(), dpi);
+        let nc = NotificationCenterWindow::new(initial_config, snapshot.clone(), dpi);
+        let about = AboutMacWindow::new(initial_config, dpi);
         let glass_menu = GlassMenuPopup::new(initial_config, dpi);
         let spotlight = SpotlightWindow::new(initial_config, dpi);
 
@@ -216,6 +230,8 @@ pub fn run_menubar_loop(
             appbar_registered: false,
             canvas: GlassCanvas::new().ok(),
             control_center: cc,
+            notification_center: nc,
+            about_mac: about,
             glass_menu,
             spotlight,
             hover_item: -1,
@@ -229,7 +245,7 @@ pub fn run_menubar_loop(
         register_or_position_top_appbar(hwnd, &mut *raw_ptr);
         fit_all_open_windows_to_work_area(compute_tahoe_work_area(true));
         render_menubar(hwnd, &mut *raw_ptr);
-        let _ = SetTimer(hwnd, TIMER_REFRESH, 500, None);
+        let _ = SetTimer(hwnd, TIMER_REFRESH, 600, None);
         let _ = hwnd_tx.send(hwnd.0 as isize);
 
         let mut msg = windows::Win32::UI::WindowsAndMessaging::MSG::default();
@@ -258,42 +274,42 @@ struct BarLayout {
     menus: [D2D_RECT_F; 6],
     overflow_btn: Option<D2D_RECT_F>,
     tray_slots: Vec<TraySlot>,
+    battery: D2D_RECT_F,
     spotlight: Option<D2D_RECT_F>,
-    battery: Option<D2D_RECT_F>,
     control_center: D2D_RECT_F,
+    siri: Option<D2D_RECT_F>,
     clock: D2D_RECT_F,
 }
 
 fn compute_layout(st: &MenuBarState, w: f32, h: f32) -> BarLayout {
     let dpi = st.dpi_scale;
-    let pad_y = s(3.0, dpi);
+    let pad_y = s(2.5, dpi);
     let top = pad_y;
     let bot = h - pad_y;
 
-    let mut x = s(10.0, dpi);
+    let mut x = s(8.0, dpi);
     let logo = D2D_RECT_F {
         left: x,
         top,
         right: x + s(28.0, dpi),
         bottom: bot,
     };
-    x = logo.right + s(3.0, dpi);
+    x = logo.right + s(2.0, dpi);
 
-    let app_w = ((st.snapshot.active_app.len() as f32 * 7.6 + 18.0) * dpi)
-        .clamp(s(58.0, dpi), s(162.0, dpi));
+    let app_w = ((st.snapshot.active_app.len() as f32 * 6.9 + 14.0) * dpi)
+        .clamp(s(52.0, dpi), s(156.0, dpi));
     let app_name = D2D_RECT_F {
         left: x,
         top,
         right: x + app_w,
         bottom: bot,
     };
-    x = app_name.right + s(3.0, dpi);
+    x = app_name.right + s(2.0, dpi);
 
-    // Authentic macOS Tahoe 26 menu sequence (`frame_01`: File Edit View Go Window Help)
     let labels = ["File", "Edit", "View", "Go", "Window", "Help"];
     let mut menus = [D2D_RECT_F::default(); 6];
     for (i, lbl) in labels.iter().enumerate() {
-        let mw = (lbl.len() as f32 * 7.0 + 18.0) * dpi;
+        let mw = (lbl.len() as f32 * 6.9 + 17.0) * dpi;
         menus[i] = D2D_RECT_F {
             left: x,
             top,
@@ -303,31 +319,23 @@ fn compute_layout(st: &MenuBarState, w: f32, h: f32) -> BarLayout {
         x = menus[i].right + s(1.0, dpi);
     }
 
-    // Right side (right to left, matching macOS Tahoe 26 `frame_01..28`:
-    // [Overflow] [Bridged Tray] [Wi-Fi] [Spotlight] [Control Center] [Battery] [Thu Jun 12  3:03 PM])
-    let tray_gap = s((st.config.tray_icon_spacing as f32).clamp(4.0, 16.0) * 0.48, dpi);
-    let mut rx = w - s(10.0, dpi);
-    let clock_w = ((st.snapshot.clock_text.len() as f32 * 6.8 + 16.0) * dpi)
-        .clamp(s(128.0, dpi), s(180.0, dpi));
+    // Authentic right side order matching video (`04:50`, `01:04`):
+    // [Overflow] [Tray: GlassForge, OneDrive, Security, Volume, Bluetooth] [Battery 100%+Capsule] [Wi-Fi] [Spotlight] [Control Center] [Siri] [Sat Feb 15  12:45 PM]
+    let tray_gap = s((st.config.tray_icon_spacing as f32).clamp(4.0, 16.0) * 0.44, dpi);
+    let mut rx = w - s(8.0, dpi);
+
+    let clock_w = ((st.snapshot.clock_text.len() as f32 * 6.7 + 16.0) * dpi)
+        .clamp(s(126.0, dpi), s(178.0, dpi));
     let clock = D2D_RECT_F {
         left: rx - clock_w,
         top,
         right: rx,
         bottom: bot,
     };
-    rx = clock.left - s(4.0, dpi);
+    rx = clock.left - s(3.0, dpi);
 
-    let cc_w = s(28.0, dpi);
-    let control_center = D2D_RECT_F {
-        left: rx - cc_w,
-        top,
-        right: rx,
-        bottom: bot,
-    };
-    rx = control_center.left - tray_gap;
-
-    let spotlight = if st.config.enable_spotlight != 0 {
-        let sw = s(26.0, dpi);
+    let siri = if st.config.show_siri_icon != 0 {
+        let sw = s(24.0, dpi);
         let r = D2D_RECT_F {
             left: rx - sw,
             top,
@@ -340,10 +348,19 @@ fn compute_layout(st: &MenuBarState, w: f32, h: f32) -> BarLayout {
         None
     };
 
-    let battery = if st.snapshot.battery_percent.is_some() {
-        let bw = s(46.0, dpi);
+    let cc_w = s(26.0, dpi);
+    let control_center = D2D_RECT_F {
+        left: rx - cc_w,
+        top,
+        right: rx,
+        bottom: bot,
+    };
+    rx = control_center.left - tray_gap;
+
+    let spotlight = if st.config.enable_spotlight != 0 {
+        let sw = s(25.0, dpi);
         let r = D2D_RECT_F {
-            left: rx - bw,
+            left: rx - sw,
             top,
             right: rx,
             bottom: bot,
@@ -354,11 +371,11 @@ fn compute_layout(st: &MenuBarState, w: f32, h: f32) -> BarLayout {
         None
     };
 
-    // Bridged tray icons ordered right-to-left (Wi-Fi closest to Spotlight, matching Tahoe 26!)
+    // Wi-Fi placed right beside Spotlight just like frame `04:50`!
     let all_bits = [
         (TRAY_BIT_WIFI, 21),
-        (TRAY_BIT_BLUETOOTH, 25),
         (TRAY_BIT_VOLUME, 22),
+        (TRAY_BIT_BLUETOOTH, 25),
         (TRAY_BIT_SECURITY, 23),
         (TRAY_BIT_ONEDRIVE, 24),
         (TRAY_BIT_GLASSFORGE, 20),
@@ -373,7 +390,30 @@ fn compute_layout(st: &MenuBarState, w: f32, h: f32) -> BarLayout {
     let slot_w = s(24.0, dpi);
     let mut tray_slots = Vec::with_capacity(6);
 
-    for (bit, id) in all_bits {
+    // Place Wi-Fi immediately left of Spotlight, then Battery capsule, then remaining tray items!
+    let wifi_show = (mask & TRAY_BIT_WIFI) != 0 || (st.overflow_expanded && st.config.tray_auto_collapse != 0);
+    if wifi_show {
+        let r = D2D_RECT_F {
+            left: rx - slot_w,
+            top,
+            right: rx,
+            bottom: bot,
+        };
+        tray_slots.push(TraySlot { bit: TRAY_BIT_WIFI, id: 21, rect: r });
+        rx = r.left - tray_gap;
+    }
+
+    // Authentic macOS Battery percentage + rounded capsule (`100% [====]`)
+    let bat_w = s(62.0, dpi);
+    let battery = D2D_RECT_F {
+        left: rx - bat_w,
+        top,
+        right: rx,
+        bottom: bot,
+    };
+    rx = battery.left - tray_gap;
+
+    for (bit, id) in all_bits.into_iter().skip(1) {
         let show = (mask & bit) != 0 || (st.overflow_expanded && st.config.tray_auto_collapse != 0);
         if show {
             let r = D2D_RECT_F {
@@ -388,7 +428,7 @@ fn compute_layout(st: &MenuBarState, w: f32, h: f32) -> BarLayout {
     }
 
     let overflow_btn = if st.config.tray_auto_collapse != 0 && has_hidden {
-        let ow = s(20.0, dpi);
+        let ow = s(19.0, dpi);
         let r = D2D_RECT_F {
             left: rx - ow,
             top,
@@ -406,9 +446,10 @@ fn compute_layout(st: &MenuBarState, w: f32, h: f32) -> BarLayout {
         menus,
         overflow_btn,
         tray_slots,
-        spotlight,
         battery,
+        spotlight,
         control_center,
+        siri,
         clock,
     }
 }
@@ -417,155 +458,83 @@ fn hit(r: &D2D_RECT_F, x: f32, y: f32) -> bool {
     x >= r.left && x <= r.right && y >= r.top && y <= r.bottom
 }
 
-fn open_shell_target(target: &str) {
-    let mut wide: Vec<u16> = target.encode_utf16().collect();
-    wide.push(0);
-    unsafe {
-        let _ = ShellExecuteW(None, w!("open"), PCWSTR(wide.as_ptr()), None, None, SW_SHOW);
-    }
+fn build_apple_menu_items(cfg: &GlassConfig) -> Vec<GlassMenuItem> {
+    vec![
+        GlassMenuItem::new(4, "About This Mac", "", false, true, false),
+        GlassMenuItem::new(20, "System Settings…", "", false, false, false),
+        GlassMenuItem::new(32, "App Store…", "", false, true, false),
+        GlassMenuItem::new(5, "Launchpad", "Ctrl+Alt+L", false, false, false),
+        GlassMenuItem::new(3, "Spotlight Search…", "Ctrl+Alt+Space", false, true, false),
+        GlassMenuItem::new(21, "Force Quit…", "⌥⌘⎋", false, true, false),
+        GlassMenuItem::new(34, "Sleep", "", false, false, false),
+        GlassMenuItem::new(33, "Lock Screen", "⌃⌘Q", false, true, false),
+        GlassMenuItem::new(1, "GlassForge Studio…", "Ctrl+Alt+G", false, false, false),
+        GlassMenuItem::new(10, "Glass: Clear", "", cfg.preset == PRESET_CLEAR, false, false),
+        GlassMenuItem::new(11, "Glass: Tinted Mist", "", cfg.preset == PRESET_TINTED, false, false),
+        GlassMenuItem::new(12, "Glass: Midnight", "", cfg.preset == PRESET_MIDNIGHT, true, false),
+        GlassMenuItem::new(30, "Restore Windows 11 Shell", "Ctrl+Alt+Shift+R", false, false, false),
+        GlassMenuItem::new(31, "Quit GlassForge", "", false, false, true),
+    ]
 }
 
-fn build_system_menu_items(cfg: &GlassConfig) -> Vec<GlassMenuItem> {
+fn build_active_app_menu_items(app_name: &str) -> Vec<GlassMenuItem> {
     vec![
-        GlassMenuItem {
-            id: 1,
-            label: "About GlassForge",
-            shortcut: "Ctrl+Alt+G",
-            checked: false,
-            separator_after: false,
-            danger: false,
-        },
-        GlassMenuItem {
-            id: 20,
-            label: "System Settings…",
-            shortcut: "",
-            checked: false,
-            separator_after: false,
-            danger: false,
-        },
-        GlassMenuItem {
-            id: 3,
-            label: "Spotlight Search…",
-            shortcut: "Ctrl+Alt+Space",
-            checked: false,
-            separator_after: true,
-            danger: false,
-        },
-        GlassMenuItem {
-            id: 10,
-            label: "Preset: Clear Glass",
-            shortcut: "",
-            checked: cfg.preset == PRESET_CLEAR,
-            separator_after: false,
-            danger: false,
-        },
-        GlassMenuItem {
-            id: 11,
-            label: "Preset: Tinted Mist",
-            shortcut: "",
-            checked: cfg.preset == PRESET_TINTED,
-            separator_after: false,
-            danger: false,
-        },
-        GlassMenuItem {
-            id: 12,
-            label: "Preset: Midnight Glass",
-            shortcut: "",
-            checked: cfg.preset == PRESET_MIDNIGHT,
-            separator_after: true,
-            danger: false,
-        },
-        GlassMenuItem {
-            id: 14,
-            label: "Icons: Default Color",
-            shortcut: "",
-            checked: cfg.icon_style == ICON_STYLE_DEFAULT,
-            separator_after: false,
-            danger: false,
-        },
-        GlassMenuItem {
-            id: 15,
-            label: "Icons: Dark Obsidian",
-            shortcut: "",
-            checked: cfg.icon_style == ICON_STYLE_DARK,
-            separator_after: false,
-            danger: false,
-        },
-        GlassMenuItem {
-            id: 16,
-            label: "Icons: Clear Liquid Glass",
-            shortcut: "",
-            checked: cfg.icon_style == ICON_STYLE_CLEAR,
-            separator_after: false,
-            danger: false,
-        },
-        GlassMenuItem {
-            id: 17,
-            label: "Icons: Tinted Glass",
-            shortcut: "",
-            checked: cfg.icon_style == ICON_STYLE_TINTED,
-            separator_after: true,
-            danger: false,
-        },
-        GlassMenuItem {
-            id: 21,
-            label: "Activity Monitor",
-            shortcut: "",
-            checked: false,
-            separator_after: true,
-            danger: false,
-        },
-        GlassMenuItem {
-            id: 30,
-            label: "Restore Windows 11 Shell",
-            shortcut: "Ctrl+Alt+Shift+R",
-            checked: false,
-            separator_after: false,
-            danger: false,
-        },
-        GlassMenuItem {
-            id: 31,
-            label: "Quit GlassForge",
-            shortcut: "",
-            checked: false,
-            separator_after: false,
-            danger: true,
-        },
+        GlassMenuItem::new(4, format!("About {}", app_name), "", false, true, false),
+        GlassMenuItem::new(20, "Settings…", "⌘,", false, true, false),
+        GlassMenuItem::new(35, format!("Hide {}", app_name), "⌘H", false, false, false),
+        GlassMenuItem::new(6, "Mission Control", "Ctrl+Alt+↑", false, true, false),
+        GlassMenuItem::new(36, format!("Quit {}", app_name), "⌘Q", false, false, true),
     ]
 }
 
 fn build_dropdown_items(idx: usize, cfg: &GlassConfig) -> Vec<GlassMenuItem> {
     match idx {
+        // File
         0 => vec![
-            GlassMenuItem { id: 25, label: "New Finder Window", shortcut: "Win+E", checked: false, separator_after: false, danger: false },
-            GlassMenuItem { id: 26, label: "New Terminal Window", shortcut: "", checked: false, separator_after: true, danger: false },
-            GlassMenuItem { id: 1, label: "Open GlassForge Workbench", shortcut: "Ctrl+Alt+G", checked: false, separator_after: false, danger: false },
+            GlassMenuItem::new(25, "New Finder Window", "⌘N", false, false, false),
+            GlassMenuItem::new(26, "New Terminal Window", "", false, true, false),
+            GlassMenuItem::new(1, "Open GlassForge Workbench", "Ctrl+Alt+G", false, false, false),
         ],
+        // Edit
         1 => vec![
-            GlassMenuItem { id: 24, label: "Clipboard Settings…", shortcut: "", checked: false, separator_after: false, danger: false },
-            GlassMenuItem { id: 23, label: "Personalization…", shortcut: "", checked: false, separator_after: false, danger: false },
+            GlassMenuItem::new(24, "Clipboard History…", "", false, false, false),
+            GlassMenuItem::new(23, "Personalization…", "", false, false, false),
         ],
+        // View
         2 => vec![
-            GlassMenuItem { id: 18, label: "Tahoe Transparent Menu Bar", shortcut: "", checked: cfg.menubar_transparent != 0, separator_after: true, danger: false },
-            GlassMenuItem { id: 10, label: "Clear Glass Mode", shortcut: "", checked: cfg.preset == PRESET_CLEAR, separator_after: false, danger: false },
-            GlassMenuItem { id: 11, label: "Tinted Mist Mode", shortcut: "", checked: cfg.preset == PRESET_TINTED, separator_after: false, danger: false },
-            GlassMenuItem { id: 12, label: "Midnight Glass Mode", shortcut: "", checked: cfg.preset == PRESET_MIDNIGHT, separator_after: true, danger: false },
-            GlassMenuItem { id: 2, label: "System Tray Manager…", shortcut: "", checked: false, separator_after: false, danger: false },
+            GlassMenuItem::new(18, "Tahoe Clear Menu Bar", "", cfg.menubar_transparent != 0, true, false),
+            GlassMenuItem::new(19, "Control Center: macOS Classic", "", cfg.control_center_style == CC_STYLE_MACOS, false, false),
+            GlassMenuItem::new(39, "Control Center: Tahoe Modular", "", cfg.control_center_style == CC_STYLE_TAHOE_MODULAR, true, false),
+            GlassMenuItem::new(14, "Icons: Default Color", "", cfg.icon_style == ICON_STYLE_DEFAULT, false, false),
+            GlassMenuItem::new(15, "Icons: Dark", "", cfg.icon_style == ICON_STYLE_DARK, false, false),
+            GlassMenuItem::new(16, "Icons: Clear Glass", "", cfg.icon_style == ICON_STYLE_CLEAR, false, false),
+            GlassMenuItem::new(17, "Icons: Tinted", "", cfg.icon_style == ICON_STYLE_TINTED, true, false),
+            GlassMenuItem::new(2, "System Tray Manager…", "", false, false, false),
         ],
+        // Go
         3 => vec![
-            GlassMenuItem { id: 28, label: "Desktop", shortcut: "", checked: false, separator_after: false, danger: false },
-            GlassMenuItem { id: 29, label: "Documents", shortcut: "", checked: false, separator_after: false, danger: false },
-            GlassMenuItem { id: 27, label: "Downloads", shortcut: "", checked: false, separator_after: true, danger: false },
-            GlassMenuItem { id: 3, label: "Applications (Spotlight)", shortcut: "Ctrl+Alt+Space", checked: false, separator_after: false, danger: false },
+            GlassMenuItem::new(28, "Desktop", "⇧⌘D", false, false, false),
+            GlassMenuItem::new(29, "Documents", "⇧⌘O", false, false, false),
+            GlassMenuItem::new(27, "Downloads", "⌥⌘L", false, true, false),
+            GlassMenuItem::new(5, "Applications (Launchpad)", "Ctrl+Alt+L", false, false, false),
+            GlassMenuItem::new(3, "Spotlight Search…", "Ctrl+Alt+Space", false, false, false),
         ],
+        // Window (authentic macOS Sequoia window tiling & multitasking!)
         4 => vec![
-            GlassMenuItem { id: 1, label: "GlassForge Workbench", shortcut: "Ctrl+Alt+G", checked: false, separator_after: false, danger: false },
-            GlassMenuItem { id: 21, label: "Activity Monitor", shortcut: "", checked: false, separator_after: true, danger: false },
-            GlassMenuItem { id: 30, label: "Restore Windows 11 Taskbar", shortcut: "Ctrl+Alt+Shift+R", checked: false, separator_after: false, danger: false },
+            GlassMenuItem::new(40, "Tile Window to Left of Screen", "Ctrl+Alt+←", false, false, false),
+            GlassMenuItem::new(41, "Tile Window to Right of Screen", "Ctrl+Alt+→", false, false, false),
+            GlassMenuItem::new(42, "Center Window", "", false, false, false),
+            GlassMenuItem::new(43, "Fill Screen", "Ctrl+Alt+↵", false, true, false),
+            GlassMenuItem::new(6, "Mission Control", "Ctrl+Alt+↑", false, false, false),
+            GlassMenuItem::new(7, "Stage Manager", "", cfg.stage_manager_enabled != 0, false, false),
+            GlassMenuItem::new(8, "App Switcher", "Ctrl+Alt+Tab", false, true, false),
+            GlassMenuItem::new(1, "GlassForge Workbench", "Ctrl+Alt+G", false, false, false),
         ],
+        // Help
         _ => vec![
-            GlassMenuItem { id: 3, label: "Search with Spotlight", shortcut: "Ctrl+Alt+Space", checked: false, separator_after: true, danger: false },
-            GlassMenuItem { id: 1, label: "GlassForge v2.1.0 Studio", shortcut: "", checked: false, separator_after: false, danger: false },
+            GlassMenuItem::new(3, "Search with Spotlight", "Ctrl+Alt+Space", false, true, false),
+            GlassMenuItem::new(4, "About This Mac", "", false, false, false),
+            GlassMenuItem::new(1, "GlassForge v3.0 Studio", "", false, false, false),
         ],
     }
 }
@@ -578,7 +547,7 @@ fn draw_tray_glyph(
     fg: &windows::Win32::Graphics::Direct2D::ID2D1SolidColorBrush,
     accent: &windows::Win32::Graphics::Direct2D::ID2D1SolidColorBrush,
     monochrome: bool,
-    wifi_ok: bool,
+    snapshot: &SystemSnapshot,
 ) {
     let cx = (rect.left + rect.right) * 0.5;
     let cy = (rect.top + rect.bottom) * 0.5;
@@ -590,7 +559,7 @@ fn draw_tray_glyph(
             TRAY_BIT_GLASSFORGE => {
                 let w = s(5.2, dpi);
                 let h = s(2.3, dpi);
-                let ty = cy - s(2.3, dpi);
+                let ty = cy - s(2.2, dpi);
                 canvas.rt.DrawLine(D2D_POINT_2F { x: cx, y: ty - h }, D2D_POINT_2F { x: cx + w, y: ty }, b, stroke, None);
                 canvas.rt.DrawLine(D2D_POINT_2F { x: cx + w, y: ty }, D2D_POINT_2F { x: cx, y: ty + h }, b, stroke, None);
                 canvas.rt.DrawLine(D2D_POINT_2F { x: cx, y: ty + h }, D2D_POINT_2F { x: cx - w, y: ty }, b, stroke, None);
@@ -599,38 +568,25 @@ fn draw_tray_glyph(
                 canvas.rt.DrawLine(D2D_POINT_2F { x: cx, y: ty + s(3.1, dpi) + h }, D2D_POINT_2F { x: cx + w, y: ty + s(3.1, dpi) }, b, stroke, None);
             }
             TRAY_BIT_WIFI => {
-                let wy = cy + s(3.5, dpi);
-                let col = if wifi_ok { fg } else { b };
-                canvas.rt.FillEllipse(
-                    &D2D1_ELLIPSE {
-                        point: D2D_POINT_2F { x: cx, y: wy },
-                        radiusX: s(1.4, dpi),
-                        radiusY: s(1.4, dpi),
-                    },
-                    col,
-                );
-                for (i, span) in [(1, 4.0f32), (2, 6.8f32)] {
-                    let ya = wy - s(i as f32 * 2.8, dpi);
-                    let half = s(span, dpi);
-                    canvas.rt.DrawLine(D2D_POINT_2F { x: cx - half, y: ya + s(0.9, dpi) }, D2D_POINT_2F { x: cx, y: ya - s(1.1, dpi) }, col, stroke, None);
-                    canvas.rt.DrawLine(D2D_POINT_2F { x: cx, y: ya - s(1.1, dpi) }, D2D_POINT_2F { x: cx + half, y: ya + s(0.9, dpi) }, col, stroke, None);
+                if let Ok(dim) = canvas.solid_brush(1.0, 1.0, 1.0, 0.30) {
+                    let on = snapshot.wifi_radio_on;
+                    let sig = if snapshot.wifi_connected { 100 } else { 0 };
+                    draw_wifi_signal(canvas, cx, cy, s(15.5, dpi), sig, on, fg, &dim, 1.45 * dpi);
                 }
             }
             TRAY_BIT_VOLUME => {
-                let sx = cx - s(4.5, dpi);
-                canvas.rt.FillRectangle(
-                    &D2D_RECT_F {
-                        left: sx,
-                        top: cy - s(2.1, dpi),
-                        right: sx + s(3.0, dpi),
-                        bottom: cy + s(2.1, dpi),
-                    },
+                draw_speaker_icon(
+                    canvas,
+                    cx,
+                    cy,
+                    s(15.0, dpi),
+                    if snapshot.volume_muted { 0 } else { snapshot.volume_pct },
                     fg,
+                    1.35 * dpi,
                 );
-                canvas.rt.DrawLine(D2D_POINT_2F { x: sx + s(2.6, dpi), y: cy - s(2.0, dpi) }, D2D_POINT_2F { x: sx + s(6.0, dpi), y: cy - s(4.4, dpi) }, fg, stroke, None);
-                canvas.rt.DrawLine(D2D_POINT_2F { x: sx + s(6.0, dpi), y: cy - s(4.4, dpi) }, D2D_POINT_2F { x: sx + s(6.0, dpi), y: cy + s(4.4, dpi) }, fg, stroke, None);
-                canvas.rt.DrawLine(D2D_POINT_2F { x: sx + s(6.0, dpi), y: cy + s(4.4, dpi) }, D2D_POINT_2F { x: sx + s(2.6, dpi), y: cy + s(2.0, dpi) }, fg, stroke, None);
-                canvas.rt.DrawLine(D2D_POINT_2F { x: cx + s(3.8, dpi), y: cy - s(2.7, dpi) }, D2D_POINT_2F { x: cx + s(3.8, dpi), y: cy + s(2.7, dpi) }, b, stroke, None);
+                if snapshot.volume_muted {
+                    draw_mute_slash(canvas, cx, cy, s(14.0, dpi), fg, 1.45 * dpi);
+                }
             }
             TRAY_BIT_SECURITY => {
                 let w = s(4.4, dpi);
@@ -666,13 +622,23 @@ fn draw_tray_glyph(
                 );
             }
             _ => {
-                let h = s(5.2, dpi);
-                let w = s(3.2, dpi);
-                canvas.rt.DrawLine(D2D_POINT_2F { x: cx, y: cy - h }, D2D_POINT_2F { x: cx, y: cy + h }, b, stroke, None);
-                canvas.rt.DrawLine(D2D_POINT_2F { x: cx, y: cy - h }, D2D_POINT_2F { x: cx + w, y: cy - h * 0.45 }, b, stroke, None);
-                canvas.rt.DrawLine(D2D_POINT_2F { x: cx + w, y: cy - h * 0.45 }, D2D_POINT_2F { x: cx - w, y: cy + h * 0.45 }, b, stroke, None);
-                canvas.rt.DrawLine(D2D_POINT_2F { x: cx - w, y: cy - h * 0.45 }, D2D_POINT_2F { x: cx + w, y: cy + h * 0.45 }, b, stroke, None);
-                canvas.rt.DrawLine(D2D_POINT_2F { x: cx + w, y: cy + h * 0.45 }, D2D_POINT_2F { x: cx, y: cy + h }, b, stroke, None);
+                if snapshot.bt_radio_on {
+                    draw_bluetooth_rune(canvas, cx, cy, s(14.0, dpi), fg, 1.35 * dpi);
+                    if snapshot.bt_connected_count > 0 {
+                        // Authentic macOS active Bluetooth side-dots when a device is connected
+                        let r = s(1.15, dpi);
+                        canvas.rt.FillEllipse(
+                            &D2D1_ELLIPSE { point: D2D_POINT_2F { x: cx - s(5.6, dpi), y: cy }, radiusX: r, radiusY: r },
+                            fg,
+                        );
+                        canvas.rt.FillEllipse(
+                            &D2D1_ELLIPSE { point: D2D_POINT_2F { x: cx + s(5.6, dpi), y: cy }, radiusX: r, radiusY: r },
+                            fg,
+                        );
+                    }
+                } else if let Ok(dim) = canvas.solid_brush(0.55, 0.58, 0.64, 0.55) {
+                    draw_bluetooth_rune(canvas, cx, cy, s(14.0, dpi), &dim, 1.35 * dpi);
+                }
             }
         }
     }
@@ -697,68 +663,56 @@ fn render_menubar(hwnd: HWND, st: &mut MenuBarState) {
     let is_dark = st.config.effective_is_dark();
 
     if transparent_mode {
-        // Authentic macOS Tahoe 26 completely transparent borderless Menu Bar (`frame_01..28`):
-        // Ultra-delicate top-down legibility feather (zero bar seam, zero bottom hairline!)
+        // Tahoe 26 completely transparent borderless Menu Bar mode
         let feather = [
+            D2D1_GRADIENT_STOP { position: 0.0, color: D2D1_COLOR_F { r: 0.02, g: 0.06, b: 0.14, a: 0.24 } },
+            D2D1_GRADIENT_STOP { position: 0.65, color: D2D1_COLOR_F { r: 0.02, g: 0.06, b: 0.14, a: 0.08 } },
+            D2D1_GRADIENT_STOP { position: 1.0, color: D2D1_COLOR_F { r: 0.02, g: 0.06, b: 0.14, a: 0.01 } },
+        ];
+        if let Ok(grad) = canvas.vertical_gradient(0.0, hf, &feather) {
+            unsafe {
+                canvas.rt.FillRectangle(&D2D_RECT_F { left: 0.0, top: 0.0, right: wf, bottom: hf }, &grad);
+            }
+        }
+    } else {
+        // Authentic macOS Sequoia/Sonoma frosted translucent Menu Bar (`00:36`, `04:50`)
+        let (pr, pg, pb) = st.config.effective_rgb();
+        let alpha = if is_dark {
+            ((st.config.effective_opacity_percent() as f32 / 100.0) * 0.85).clamp(0.54, 0.92)
+        } else {
+            ((st.config.effective_opacity_percent() as f32 / 100.0) * 0.78).clamp(0.46, 0.88)
+        };
+        let bar_stops = [
             D2D1_GRADIENT_STOP {
                 position: 0.0,
                 color: D2D1_COLOR_F {
-                    r: 0.02,
-                    g: 0.06,
-                    b: 0.14,
-                    a: 0.24,
-                },
-            },
-            D2D1_GRADIENT_STOP {
-                position: 0.65,
-                color: D2D1_COLOR_F {
-                    r: 0.02,
-                    g: 0.06,
-                    b: 0.14,
-                    a: 0.08,
+                    r: pr as f32 / 255.0,
+                    g: pg as f32 / 255.0,
+                    b: pb as f32 / 255.0,
+                    a: (alpha + 0.06).min(0.94),
                 },
             },
             D2D1_GRADIENT_STOP {
                 position: 1.0,
                 color: D2D1_COLOR_F {
-                    r: 0.02,
-                    g: 0.06,
-                    b: 0.14,
-                    a: 0.01,
+                    r: pr as f32 / 255.0,
+                    g: pg as f32 / 255.0,
+                    b: pb as f32 / 255.0,
+                    a: alpha,
                 },
             },
         ];
-        if let Ok(grad) = canvas.vertical_gradient(0.0, hf, &feather) {
+        if let Ok(bg) = canvas.vertical_gradient(0.0, hf, &bar_stops) {
             unsafe {
-                canvas.rt.FillRectangle(
-                    &D2D_RECT_F {
-                        left: 0.0,
-                        top: 0.0,
-                        right: wf,
-                        bottom: hf,
-                    },
-                    &grad,
-                );
+                canvas.rt.FillRectangle(&D2D_RECT_F { left: 0.0, top: 0.0, right: wf, bottom: hf }, &bg);
             }
         }
-    } else {
-        // Frosted Liquid Glass Menu Bar mode
-        let (pr, pg, pb) = st.config.effective_rgb();
-        let alpha = ((st.config.effective_opacity_percent() as f32 / 100.0) * 0.72).clamp(0.32, 0.90);
-        if let Ok(bg) = canvas.solid_brush(pr as f32 / 255.0, pg as f32 / 255.0, pb as f32 / 255.0, alpha) {
-            unsafe {
-                canvas.rt.FillRectangle(
-                    &D2D_RECT_F {
-                        left: 0.0,
-                        top: 0.0,
-                        right: wf,
-                        bottom: hf,
-                    },
-                    &bg,
-                );
-            }
-        }
-        if let Ok(rim) = canvas.solid_brush(1.0, 1.0, 1.0, if is_dark { 0.16 } else { 0.45 }) {
+        if let Ok(rim) = canvas.solid_brush(
+            if is_dark { 1.0 } else { 0.0 },
+            if is_dark { 1.0 } else { 0.0 },
+            if is_dark { 1.0 } else { 0.0 },
+            if is_dark { 0.14 } else { 0.08 },
+        ) {
             unsafe {
                 canvas.rt.DrawLine(
                     D2D_POINT_2F { x: 0.0, y: hf - 0.5 },
@@ -773,252 +727,162 @@ fn render_menubar(hwnd: HWND, st: &mut MenuBarState) {
 
     let dark_text = !transparent_mode && !is_dark;
     let shadow_a = if transparent_mode { 0.42 } else { 0.0 };
-    let (fg_r, fg_g, fg_b) = if dark_text {
-        (0.08, 0.10, 0.14)
-    } else {
-        (1.0, 1.0, 1.0)
-    };
+    let (fg_r, fg_g, fg_b) = if dark_text { (0.08, 0.09, 0.12) } else { (1.0, 1.0, 1.0) };
     let (acc_r, acc_g, acc_b) = st.config.accent_rgb_f(!dark_text);
-    let hover_a = (if dark_text { 0.16 } else { 0.24 }) * st.hover_alpha.clamp(0.0, 1.0);
-    let hover_rim_a = (if dark_text { 0.28 } else { 0.48 }) * st.hover_alpha.clamp(0.0, 1.0);
+    let open_slot = st.glass_menu.as_ref().map(|m| m.current_slot_id()).unwrap_or(-1);
+
+    let hover_bg = if dark_text {
+        (0.0, 0.0, 0.0, 0.10 * st.hover_alpha.clamp(0.0, 1.0))
+    } else {
+        (1.0, 1.0, 1.0, 0.22 * st.hover_alpha.clamp(0.0, 1.0))
+    };
+    let active_bg = if dark_text {
+        (0.0, 0.0, 0.0, 0.14)
+    } else {
+        (1.0, 1.0, 1.0, 0.28)
+    };
 
     if let (
         Ok(fg_brush),
         Ok(muted_brush),
         Ok(hover_brush),
-        Ok(hover_rim),
+        Ok(active_brush),
         Ok(accent_brush),
+        Ok(bolt_brush),
         Ok(bold_fmt),
         Ok(reg_fmt),
         Ok(clock_fmt),
     ) = (
-        canvas.solid_brush(fg_r, fg_g, fg_b, 0.98),
-        canvas.solid_brush(fg_r, fg_g, fg_b, 0.92),
-        canvas.solid_brush(1.0, 1.0, 1.0, hover_a),
-        canvas.solid_brush(1.0, 1.0, 1.0, hover_rim_a),
-        canvas.solid_brush(acc_r, acc_g, acc_b, 0.98),
-        canvas.text_format(
-            w!("Segoe UI Variable Text"),
-            s(12.5, dpi),
-            DWRITE_FONT_WEIGHT_BOLD,
-            DWRITE_TEXT_ALIGNMENT_CENTER,
-            DWRITE_PARAGRAPH_ALIGNMENT_CENTER,
+        canvas.solid_brush(fg_r, fg_g, fg_b, 0.96),
+        canvas.solid_brush(fg_r, fg_g, fg_b, 0.90),
+        canvas.solid_brush(hover_bg.0, hover_bg.1, hover_bg.2, hover_bg.3),
+        canvas.solid_brush(active_bg.0, active_bg.1, active_bg.2, active_bg.3),
+        canvas.solid_brush(acc_r, acc_g, acc_b, 0.96),
+        canvas.solid_brush(
+            if dark_text { 1.0 } else { 0.08 },
+            if dark_text { 1.0 } else { 0.10 },
+            if dark_text { 1.0 } else { 0.14 },
+            0.96,
         ),
-        canvas.text_format(
-            w!("Segoe UI Variable Text"),
-            s(12.5, dpi),
-            DWRITE_FONT_WEIGHT_MEDIUM,
-            DWRITE_TEXT_ALIGNMENT_CENTER,
-            DWRITE_PARAGRAPH_ALIGNMENT_CENTER,
-        ),
-        canvas.text_format(
-            w!("Segoe UI Variable Text"),
-            s(12.0, dpi),
-            DWRITE_FONT_WEIGHT_SEMI_BOLD,
-            DWRITE_TEXT_ALIGNMENT_TRAILING,
-            DWRITE_PARAGRAPH_ALIGNMENT_CENTER,
-        ),
+        canvas.text_format(w!("Segoe UI Variable Text"), s(12.5, dpi), DWRITE_FONT_WEIGHT_BOLD, DWRITE_TEXT_ALIGNMENT_CENTER, DWRITE_PARAGRAPH_ALIGNMENT_CENTER),
+        canvas.text_format(w!("Segoe UI Variable Text"), s(12.4, dpi), DWRITE_FONT_WEIGHT_MEDIUM, DWRITE_TEXT_ALIGNMENT_CENTER, DWRITE_PARAGRAPH_ALIGNMENT_CENTER),
+        canvas.text_format(w!("Segoe UI Variable Text"), s(12.0, dpi), DWRITE_FONT_WEIGHT_SEMI_BOLD, DWRITE_TEXT_ALIGNMENT_TRAILING, DWRITE_PARAGRAPH_ALIGNMENT_CENTER),
     ) {
-        // Liquid Glass capsule hover pill (`b_433.0s`, `b_388.6s`)
-        let draw_hover = |id: i32, rect: D2D_RECT_F| {
-            if st.hover_item == id && st.hover_alpha > 0.02 {
-                let rad = (rect.bottom - rect.top) * 0.5;
-                let rr = D2D1_ROUNDED_RECT {
-                    rect,
-                    radiusX: rad,
-                    radiusY: rad,
-                };
+        let draw_pill = |id: i32, rect: D2D_RECT_F| {
+            let is_open = open_slot == id;
+            let is_hov = st.hover_item == id && st.hover_alpha > 0.02;
+            if is_open || is_hov {
+                let rad = s(5.0, dpi);
+                let rr = D2D1_ROUNDED_RECT { rect, radiusX: rad, radiusY: rad };
                 unsafe {
-                    canvas.rt.FillRoundedRectangle(&rr, &hover_brush);
-                    canvas.rt.DrawRoundedRectangle(&rr, &hover_rim, 1.0, None);
+                    canvas.rt.FillRoundedRectangle(&rr, if is_open { &active_brush } else { &hover_brush });
                 }
             }
         };
 
-        // 0: Tahoe Liquid Glass Emblem
-        draw_hover(0, layout.logo);
-        let cx = (layout.logo.left + layout.logo.right) * 0.5;
-        let cy = (layout.logo.top + layout.logo.bottom) * 0.5;
-        unsafe {
-            canvas.rt.DrawEllipse(
-                &D2D1_ELLIPSE {
-                    point: D2D_POINT_2F { x: cx, y: cy },
-                    radiusX: s(6.2, dpi),
-                    radiusY: s(6.2, dpi),
-                },
-                &fg_brush,
-                1.5 * dpi,
-                None,
-            );
-            canvas.rt.FillEllipse(
-                &D2D1_ELLIPSE {
-                    point: D2D_POINT_2F { x: cx, y: cy },
-                    radiusX: s(2.7, dpi),
-                    radiusY: s(2.7, dpi),
-                },
-                &fg_brush,
-            );
-        }
+        // 0: Authentic Vector macOS Apple Logo (`00:36`, `00:48`)
+        draw_pill(0, layout.logo);
+        let lcx = (layout.logo.left + layout.logo.right) * 0.5;
+        let lcy = (layout.logo.top + layout.logo.bottom) * 0.5;
+        draw_apple_logo(canvas, lcx, lcy, s(16.0, dpi), &fg_brush);
 
-        // 1: Active App Name
-        draw_hover(1, layout.app_name);
-        canvas.draw_text_shadowed(
-            &st.snapshot.active_app,
-            &bold_fmt,
-            layout.app_name,
-            &fg_brush,
-            shadow_a,
-            dpi,
-        );
+        // 1: Bold Active App Name
+        draw_pill(1, layout.app_name);
+        canvas.draw_text_shadowed(&st.snapshot.active_app, &bold_fmt, layout.app_name, &fg_brush, shadow_a, dpi);
 
         // 2..7: File Edit View Go Window Help
         let labels = ["File", "Edit", "View", "Go", "Window", "Help"];
         for (i, lbl) in labels.iter().enumerate() {
-            draw_hover((2 + i) as i32, layout.menus[i]);
+            draw_pill((2 + i) as i32, layout.menus[i]);
             canvas.draw_text_shadowed(lbl, &reg_fmt, layout.menus[i], &muted_brush, shadow_a, dpi);
         }
 
-        // Overflow chevron button (id 19)
+        // 19: Overflow chevron
         if let Some(ov) = layout.overflow_btn {
-            draw_hover(19, ov);
-            let chevron = if st.overflow_expanded { "›" } else { "‹" };
-            canvas.draw_text_shadowed(chevron, &bold_fmt, ov, &muted_brush, shadow_a, dpi);
+            draw_pill(19, ov);
+            canvas.draw_text_shadowed(if st.overflow_expanded { "›" } else { "‹" }, &bold_fmt, ov, &muted_brush, shadow_a, dpi);
         }
 
-        // Bridged System Tray Icons (20..25)
+        // Bridged Tray Icons (including crisp smooth 3-arc Wi-Fi, Volume, Bluetooth!)
         let mono = st.config.tray_monochrome != 0;
         for slot in &layout.tray_slots {
-            draw_hover(slot.id, slot.rect);
-            draw_tray_glyph(
-                canvas,
-                slot.bit,
-                slot.rect,
+            draw_pill(slot.id, slot.rect);
+            draw_tray_glyph(canvas, slot.bit, slot.rect, dpi, &fg_brush, &accent_brush, mono, &st.snapshot);
+        }
+
+        // 11: Authentic macOS Battery `100%` + Rounded Capsule Icon (`04:50`)
+        draw_pill(11, layout.battery);
+        let pct = st.snapshot.battery_percent.unwrap_or(100);
+        let pct_str = format!("{}%", pct);
+        if let Ok(bfmt) = canvas.text_format(
+            w!("Segoe UI Variable Text"),
+            s(11.4, dpi),
+            DWRITE_FONT_WEIGHT_MEDIUM,
+            DWRITE_TEXT_ALIGNMENT_TRAILING,
+            DWRITE_PARAGRAPH_ALIGNMENT_CENTER,
+        ) {
+            canvas.draw_text_shadowed(
+                &pct_str,
+                &bfmt,
+                D2D_RECT_F {
+                    left: layout.battery.left,
+                    top: layout.battery.top,
+                    right: layout.battery.right - s(28.0, dpi),
+                    bottom: layout.battery.bottom,
+                },
+                &fg_brush,
+                shadow_a,
                 dpi,
-                &fg_brush,
-                &accent_brush,
-                mono,
-                st.snapshot.wifi_connected,
             );
         }
+        draw_battery_capsule(
+            canvas,
+            layout.battery.right - s(25.0, dpi),
+            (layout.battery.top + layout.battery.bottom) * 0.5,
+            pct,
+            st.snapshot.battery_charging,
+            &fg_brush,
+            &fg_brush,
+            &bolt_brush,
+            dpi,
+        );
 
-        // 11: Battery
-        if let (Some(b_rect), Some(pct)) = (layout.battery, st.snapshot.battery_percent) {
-            draw_hover(11, b_rect);
-            let txt = if st.snapshot.battery_charging {
-                format!("{}%⚡", pct)
-            } else {
-                format!("{}%", pct)
-            };
-            if let Ok(bfmt) = canvas.text_format(
-                w!("Segoe UI Variable Text"),
-                s(11.5, dpi),
-                DWRITE_FONT_WEIGHT_MEDIUM,
-                DWRITE_TEXT_ALIGNMENT_LEADING,
-                DWRITE_PARAGRAPH_ALIGNMENT_CENTER,
-            ) {
-                canvas.draw_text_shadowed(
-                    &txt,
-                    &bfmt,
-                    D2D_RECT_F {
-                        left: b_rect.left + s(3.0, dpi),
-                        top: b_rect.top,
-                        right: b_rect.right,
-                        bottom: b_rect.bottom,
-                    },
-                    &fg_brush,
-                    shadow_a,
-                    dpi,
-                );
-            }
-        }
-
-        // 14: Spotlight Magnifying Glass (`frame_01..28`)
+        // 14: Spotlight Magnifying Glass (`04:50`)
         if let Some(sp) = layout.spotlight {
-            draw_hover(14, sp);
-            let sx = (sp.left + sp.right) * 0.5 - s(1.0, dpi);
-            let sy = (sp.top + sp.bottom) * 0.5 - s(1.0, dpi);
-            unsafe {
-                canvas.rt.DrawEllipse(
-                    &D2D1_ELLIPSE {
-                        point: D2D_POINT_2F { x: sx, y: sy },
-                        radiusX: s(4.8, dpi),
-                        radiusY: s(4.8, dpi),
-                    },
-                    &fg_brush,
-                    1.5 * dpi,
-                    None,
-                );
-                canvas.rt.DrawLine(
-                    D2D_POINT_2F {
-                        x: sx + s(3.5, dpi),
-                        y: sy + s(3.5, dpi),
-                    },
-                    D2D_POINT_2F {
-                        x: sx + s(6.6, dpi),
-                        y: sy + s(6.6, dpi),
-                    },
-                    &fg_brush,
-                    1.6 * dpi,
-                    None,
-                );
-            }
-        }
-
-        // 12: macOS Tahoe 26 Control Center Dual-Toggle Icon (`frame_25`)
-        draw_hover(12, layout.control_center);
-        let ccx = (layout.control_center.left + layout.control_center.right) * 0.5;
-        let ccy = (layout.control_center.top + layout.control_center.bottom) * 0.5;
-        let pill_w = s(12.5, dpi);
-        let pill_h = s(4.6, dpi);
-        let top_pill = D2D1_ROUNDED_RECT {
-            rect: D2D_RECT_F {
-                left: ccx - pill_w * 0.5,
-                top: ccy - pill_h - s(1.2, dpi),
-                right: ccx + pill_w * 0.5,
-                bottom: ccy - s(1.2, dpi),
-            },
-            radiusX: pill_h * 0.5,
-            radiusY: pill_h * 0.5,
-        };
-        let bot_pill = D2D1_ROUNDED_RECT {
-            rect: D2D_RECT_F {
-                left: ccx - pill_w * 0.5,
-                top: ccy + s(1.2, dpi),
-                right: ccx + pill_w * 0.5,
-                bottom: ccy + pill_h + s(1.2, dpi),
-            },
-            radiusX: pill_h * 0.5,
-            radiusY: pill_h * 0.5,
-        };
-        unsafe {
-            canvas.rt.DrawRoundedRectangle(&top_pill, &fg_brush, 1.25 * dpi, None);
-            canvas.rt.FillEllipse(
-                &D2D1_ELLIPSE {
-                    point: D2D_POINT_2F {
-                        x: top_pill.rect.right - pill_h * 0.5,
-                        y: (top_pill.rect.top + top_pill.rect.bottom) * 0.5,
-                    },
-                    radiusX: pill_h * 0.48,
-                    radiusY: pill_h * 0.48,
-                },
+            draw_pill(14, sp);
+            draw_magnifying_glass(
+                canvas,
+                (sp.left + sp.right) * 0.5,
+                (sp.top + sp.bottom) * 0.5,
+                s(14.5, dpi),
                 &fg_brush,
-            );
-            canvas.rt.DrawRoundedRectangle(&bot_pill, &fg_brush, 1.25 * dpi, None);
-            canvas.rt.FillEllipse(
-                &D2D1_ELLIPSE {
-                    point: D2D_POINT_2F {
-                        x: bot_pill.rect.left + pill_h * 0.5,
-                        y: (bot_pill.rect.top + bot_pill.rect.bottom) * 0.5,
-                    },
-                    radiusX: pill_h * 0.48,
-                    radiusY: pill_h * 0.48,
-                },
-                &fg_brush,
+                1.5 * dpi,
             );
         }
 
-        // 13: Live macOS Tahoe 26 Date & Time (`Thu Jun 12  3:03 PM`)
-        draw_hover(13, layout.clock);
+        // 12: Authentic macOS Control Center Dual-Toggle Icon (`04:50`)
+        draw_pill(12, layout.control_center);
+        draw_control_center_icon(
+            canvas,
+            (layout.control_center.left + layout.control_center.right) * 0.5,
+            (layout.control_center.top + layout.control_center.bottom) * 0.5,
+            dpi,
+            &fg_brush,
+        );
+
+        // 15: Iridescent macOS Siri / Intelligence Orb (`04:50`)
+        if let Some(siri_rc) = layout.siri {
+            draw_pill(15, siri_rc);
+            draw_siri_orb(
+                canvas,
+                (siri_rc.left + siri_rc.right) * 0.5,
+                (siri_rc.top + siri_rc.bottom) * 0.5,
+                s(6.8, dpi),
+            );
+        }
+
+        // 13: Clickable Date & Time -> Notification Center & Widgets (`01:40`, `04:50`)
+        draw_pill(13, layout.clock);
         canvas.draw_text_shadowed(
             &st.snapshot.clock_text,
             &clock_fmt,
@@ -1037,6 +901,59 @@ fn render_menubar(hwnd: HWND, st: &mut MenuBarState) {
     canvas.end_draw_layered(hwnd, st.screen_x, st.screen_y, 255);
 }
 
+fn hide_all_popups(st: &MenuBarState) {
+    if let Some(cc) = &st.control_center {
+        cc.hide();
+    }
+    if let Some(nc) = &st.notification_center {
+        nc.hide();
+    }
+    if let Some(gm) = &st.glass_menu {
+        gm.hide();
+    }
+    if let Some(sp) = &st.spotlight {
+        sp.hide();
+    }
+}
+
+fn open_menu_for_slot(st: &MenuBarState, layout: &BarLayout, slot_id: i32) {
+    let Some(gm) = &st.glass_menu else { return };
+    let anchor_y = st.screen_y + st.bar_h;
+    match slot_id {
+        0 => gm.show_menu(
+            st.config,
+            st.snapshot.clone(),
+            0,
+            build_apple_menu_items(&st.config),
+            st.screen_x + layout.logo.left as i32,
+            anchor_y,
+            st.screen_w,
+        ),
+        1 => gm.show_menu(
+            st.config,
+            st.snapshot.clone(),
+            1,
+            build_active_app_menu_items(&st.snapshot.active_app),
+            st.screen_x + layout.app_name.left as i32,
+            anchor_y,
+            st.screen_w,
+        ),
+        2..=7 => {
+            let mi = (slot_id - 2) as usize;
+            gm.show_menu(
+                st.config,
+                st.snapshot.clone(),
+                slot_id,
+                build_dropdown_items(mi, &st.config),
+                st.screen_x + layout.menus[mi].left as i32,
+                anchor_y,
+                st.screen_w,
+            );
+        }
+        _ => {}
+    }
+}
+
 unsafe extern "system" fn menubar_wnd_proc(
     hwnd: HWND,
     msg: u32,
@@ -1053,29 +970,32 @@ unsafe extern "system" fn menubar_wnd_proc(
         WM_TIMER => {
             if wparam.0 == TIMER_REFRESH {
                 let track_fg = (st.config.menubar_hook_mask & 0b1000) != 0;
-                let prev = if track_fg {
-                    st.snapshot.active_app.as_str()
-                } else {
-                    "Finder"
-                };
-                let mut next = query_system_snapshot(prev);
+                let mut next = query_system_snapshot(&st.snapshot, st.config.display_brightness);
                 if !track_fg {
                     next.active_app = "Finder".to_string();
                 }
                 let changed = next.active_app != st.snapshot.active_app
                     || next.clock_text != st.snapshot.clock_text
                     || next.wifi_connected != st.snapshot.wifi_connected
+                    || next.wifi_radio_on != st.snapshot.wifi_radio_on
+                    || next.bt_radio_on != st.snapshot.bt_radio_on
+                    || next.bt_connected_count != st.snapshot.bt_connected_count
+                    || next.volume_pct != st.snapshot.volume_pct
+                    || next.volume_muted != st.snapshot.volume_muted
                     || next.battery_percent != st.snapshot.battery_percent;
                 st.snapshot = next;
                 if let Some(cc) = &st.control_center {
                     cc.update(st.config, st.snapshot.clone());
+                }
+                if let Some(nc) = &st.notification_center {
+                    nc.update(st.config, st.snapshot.clone());
                 }
                 if changed {
                     render_menubar(hwnd, st);
                 }
             } else if wparam.0 == TIMER_HOVER_ANIM {
                 let target = if st.hover_item >= 0 { 1.0 } else { 0.0 };
-                st.hover_alpha += (target - st.hover_alpha) * 0.35;
+                st.hover_alpha += (target - st.hover_alpha) * 0.36;
                 if (st.hover_alpha - target).abs() <= 0.02 {
                     st.hover_alpha = target;
                     st.hover_animating = false;
@@ -1093,6 +1013,12 @@ unsafe extern "system" fn menubar_wnd_proc(
                 if let Some(cc) = &st.control_center {
                     cc.update(st.config, st.snapshot.clone());
                 }
+                if let Some(nc) = &st.notification_center {
+                    nc.update(st.config, st.snapshot.clone());
+                }
+                if let Some(about) = &st.about_mac {
+                    about.update_config(st.config);
+                }
                 if let Some(sp) = &st.spotlight {
                     sp.update_config(st.config);
                 }
@@ -1101,6 +1027,23 @@ unsafe extern "system" fn menubar_wnd_proc(
             LRESULT(0)
         }
         WM_MENUBAR_SPOTLIGHT => {
+            let sp_vis = st.spotlight.as_ref().is_some_and(|s| s.is_visible());
+            hide_all_popups(st);
+            if !sp_vis {
+                if let Some(sp) = &st.spotlight {
+                    sp.toggle(st.config);
+                }
+            }
+            LRESULT(0)
+        }
+        WM_MENUBAR_ABOUT_MAC => {
+            hide_all_popups(st);
+            if let Some(about) = &st.about_mac {
+                about.show(st.config);
+            }
+            LRESULT(0)
+        }
+        WM_MENUBAR_NOTIFICATIONS => {
             if let Some(cc) = &st.control_center {
                 cc.hide();
             }
@@ -1108,7 +1051,10 @@ unsafe extern "system" fn menubar_wnd_proc(
                 gm.hide();
             }
             if let Some(sp) = &st.spotlight {
-                sp.toggle(st.config);
+                sp.hide();
+            }
+            if let Some(nc) = &st.notification_center {
+                nc.toggle(st.config, st.snapshot.clone());
             }
             LRESULT(0)
         }
@@ -1134,14 +1080,9 @@ unsafe extern "system" fn menubar_wnd_proc(
             LRESULT(0)
         }
         WM_MENUBAR_STOP => {
-            if let Some(cc) = &st.control_center {
-                cc.hide();
-            }
-            if let Some(gm) = &st.glass_menu {
-                gm.hide();
-            }
-            if let Some(sp) = &st.spotlight {
-                sp.hide();
+            hide_all_popups(st);
+            if let Some(about) = &st.about_mac {
+                about.hide();
             }
             unregister_top_appbar(hwnd, st);
             let _ = KillTimer(hwnd, TIMER_REFRESH);
@@ -1172,18 +1113,27 @@ unsafe extern "system" fn menubar_wnd_proc(
                 idx = 19;
             } else if let Some(slot) = layout.tray_slots.iter().find(|s| hit(&s.rect, x, y)) {
                 idx = slot.id;
-            } else if layout.battery.as_ref().is_some_and(|r| hit(r, x, y)) {
+            } else if hit(&layout.battery, x, y) {
                 idx = 11;
             } else if layout.spotlight.as_ref().is_some_and(|r| hit(r, x, y)) {
                 idx = 14;
             } else if hit(&layout.control_center, x, y) {
                 idx = 12;
+            } else if layout.siri.as_ref().is_some_and(|r| hit(r, x, y)) {
+                idx = 15;
             } else if hit(&layout.clock, x, y) {
                 idx = 13;
             }
 
             if idx != st.hover_item {
                 st.hover_item = idx;
+                // Authentic macOS Menu Bar glide: if a left menu (0..=7) is already open, hovering another glides seamlessly!
+                if let Some(gm) = &st.glass_menu {
+                    let cur = gm.current_slot_id();
+                    if (0..=7).contains(&cur) && (0..=7).contains(&idx) && cur != idx {
+                        open_menu_for_slot(st, &layout, idx);
+                    }
+                }
                 if !st.hover_animating {
                     st.hover_animating = true;
                     let _ = SetTimer(hwnd, TIMER_HOVER_ANIM, 16, None);
@@ -1208,35 +1158,23 @@ unsafe extern "system" fn menubar_wnd_proc(
             let layout = compute_layout(st, st.screen_w as f32, st.bar_h as f32);
             let anchor_y = st.screen_y + st.bar_h;
 
-            if hit(&layout.logo, x, y) || hit(&layout.app_name, x, y) {
-                if let Some(cc) = &st.control_center {
-                    cc.hide();
+            let open_slot = st.glass_menu.as_ref().map(|m| m.current_slot_id()).unwrap_or(-1);
+
+            if hit(&layout.logo, x, y) {
+                hide_all_popups(st);
+                if open_slot != 0 {
+                    open_menu_for_slot(st, &layout, 0);
                 }
-                if let Some(gm) = &st.glass_menu {
-                    if gm.is_visible() {
-                        gm.hide();
-                    } else {
-                        gm.show_menu(
-                            st.config,
-                            build_system_menu_items(&st.config),
-                            st.screen_x + layout.logo.left as i32,
-                            anchor_y,
-                            st.screen_w,
-                        );
-                    }
+            } else if hit(&layout.app_name, x, y) {
+                hide_all_popups(st);
+                if open_slot != 1 {
+                    open_menu_for_slot(st, &layout, 1);
                 }
             } else if let Some(mi) = layout.menus.iter().position(|r| hit(r, x, y)) {
-                if let Some(cc) = &st.control_center {
-                    cc.hide();
-                }
-                if let Some(gm) = &st.glass_menu {
-                    gm.show_menu(
-                        st.config,
-                        build_dropdown_items(mi, &st.config),
-                        st.screen_x + layout.menus[mi].left as i32,
-                        anchor_y,
-                        st.screen_w,
-                    );
+                let slot_id = (2 + mi) as i32;
+                hide_all_popups(st);
+                if open_slot != slot_id {
+                    open_menu_for_slot(st, &layout, slot_id);
                 }
             } else if layout.overflow_btn.as_ref().is_some_and(|r| hit(r, x, y)) {
                 st.overflow_expanded = !st.overflow_expanded;
@@ -1245,16 +1183,14 @@ unsafe extern "system" fn menubar_wnd_proc(
                 match slot.bit {
                     TRAY_BIT_GLASSFORGE => dispatch_host_action(HOST_ACTION_OPEN_STUDIO, 0),
                     TRAY_BIT_WIFI => {
-                        if let Some(cc) = &st.control_center {
-                            cc.hide();
-                        }
-                        if let Some(gm) = &st.glass_menu {
-                            if gm.is_visible() {
-                                gm.hide();
-                            } else {
-                                gm.show_wifi_popover(
+                        hide_all_popups(st);
+                        if open_slot != 21 {
+                            if let Some(gm) = &st.glass_menu {
+                                gm.show_status_popover(
+                                    PopupKind::WifiPopover,
+                                    21,
                                     st.config,
-                                    st.snapshot.wifi_connected,
+                                    st.snapshot.clone(),
                                     st.screen_x + slot.rect.right as i32,
                                     anchor_y,
                                     st.screen_w,
@@ -1262,27 +1198,73 @@ unsafe extern "system" fn menubar_wnd_proc(
                             }
                         }
                     }
-                    TRAY_BIT_VOLUME => open_shell_target("ms-settings:sound"),
+                    TRAY_BIT_VOLUME => {
+                        hide_all_popups(st);
+                        if open_slot != 22 {
+                            if let Some(gm) = &st.glass_menu {
+                                gm.show_status_popover(
+                                    PopupKind::VolumePopover,
+                                    22,
+                                    st.config,
+                                    st.snapshot.clone(),
+                                    st.screen_x + slot.rect.right as i32,
+                                    anchor_y,
+                                    st.screen_w,
+                                );
+                            }
+                        }
+                    }
+                    TRAY_BIT_BLUETOOTH => {
+                        hide_all_popups(st);
+                        if open_slot != 25 {
+                            if let Some(gm) = &st.glass_menu {
+                                gm.show_status_popover(
+                                    PopupKind::BluetoothPopover,
+                                    25,
+                                    st.config,
+                                    st.snapshot.clone(),
+                                    st.screen_x + slot.rect.right as i32,
+                                    anchor_y,
+                                    st.screen_w,
+                                );
+                            }
+                        }
+                    }
                     TRAY_BIT_SECURITY => open_shell_target("windowsdefender:"),
                     TRAY_BIT_ONEDRIVE => open_shell_target("ms-settings:sync"),
-                    TRAY_BIT_BLUETOOTH => open_shell_target("ms-settings:bluetooth"),
                     _ => {}
                 }
-            } else if layout.battery.as_ref().is_some_and(|r| hit(r, x, y)) {
-                open_shell_target("ms-settings:powersleep");
-            } else if layout.spotlight.as_ref().is_some_and(|r| hit(r, x, y)) {
-                if let Some(cc) = &st.control_center {
-                    cc.hide();
+            } else if hit(&layout.battery, x, y) {
+                hide_all_popups(st);
+                if open_slot != 11 {
+                    if let Some(gm) = &st.glass_menu {
+                        gm.show_status_popover(
+                            PopupKind::BatteryPopover,
+                            11,
+                            st.config,
+                            st.snapshot.clone(),
+                            st.screen_x + layout.battery.right as i32,
+                            anchor_y,
+                            st.screen_w,
+                        );
+                    }
                 }
-                if let Some(gm) = &st.glass_menu {
-                    gm.hide();
-                }
-                if let Some(sp) = &st.spotlight {
-                    sp.toggle(st.config);
+            } else if layout.spotlight.as_ref().is_some_and(|r| hit(r, x, y))
+                || layout.siri.as_ref().is_some_and(|r| hit(r, x, y))
+            {
+                let vis = st.spotlight.as_ref().is_some_and(|s| s.is_visible());
+                hide_all_popups(st);
+                if !vis {
+                    if let Some(sp) = &st.spotlight {
+                        sp.toggle(st.config);
+                    }
                 }
             } else if hit(&layout.control_center, x, y) {
                 if let Some(gm) = &st.glass_menu {
                     gm.hide();
+                }
+                if let Some(nc) = &st.notification_center {
+                    nc.hide();
                 }
                 if let Some(sp) = &st.spotlight {
                     sp.hide();
@@ -1291,8 +1273,20 @@ unsafe extern "system" fn menubar_wnd_proc(
                     cc.toggle(st.screen_x + st.screen_w, anchor_y);
                 }
             } else if hit(&layout.clock, x, y) {
-                open_shell_target("ms-settings:dateandtime");
+                if let Some(gm) = &st.glass_menu {
+                    gm.hide();
+                }
+                if let Some(cc) = &st.control_center {
+                    cc.hide();
+                }
+                if let Some(sp) = &st.spotlight {
+                    sp.hide();
+                }
+                if let Some(nc) = &st.notification_center {
+                    nc.toggle(st.config, st.snapshot.clone());
+                }
             }
+            render_menubar(hwnd, st);
             LRESULT(0)
         }
         WM_DESTROY => {

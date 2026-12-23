@@ -1,8 +1,13 @@
 use crate::ui_css::STUDIO_CSS;
 use crate::ui_script::STUDIO_JS;
 
+pub const MACOS_MESH_JPG: &[u8] = include_bytes!("../../../assets/macos_mesh.jpg");
 pub const WALLPAPER_PNG: &[u8] = include_bytes!("../../../assets/tahoe_wallpaper.png");
 pub const TAHOE_WAVE_JPG: &[u8] = include_bytes!("../../../assets/tahoe_wave.jpg");
+
+const SVG_APPLE: &str = r##"<svg class="icon-svg icon-sm" viewBox="0 0 24 24" fill="currentColor"><path d="M16.95 13.05c-.03-2.4 1.97-3.57 2.06-3.63-1.13-1.64-2.88-1.86-3.5-1.93-1.48-.15-2.91.88-3.67.88-.76 0-1.92-.86-3.17-.83-1.62.02-3.12.95-3.95 2.41-1.71 2.95-.43 7.32 1.21 9.7.81 1.17 1.77 2.48 3.03 2.43 1.22-.05 1.68-.79 3.15-.79 1.46 0 1.88.79 3.16.76 1.31-.02 2.14-1.19 2.94-2.37.93-1.36 1.31-2.69 1.33-2.76-.03-.02-2.56-.99-2.59-3.87zM14.58 5.78c.67-.81 1.12-1.93.99-3.06-.97.04-2.15.65-2.84 1.46-.61.71-1.15 1.85-1 2.95 1.08.08 2.18-.55 2.85-1.35z"/></svg>"##;
+const SVG_GRID_LP: &str = r##"<svg class="icon-svg icon-sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="5" height="5" rx="1.2"/><rect x="10" y="3" width="5" height="5" rx="1.2"/><rect x="17" y="3" width="5" height="5" rx="1.2"/><rect x="3" y="10" width="5" height="5" rx="1.2"/><rect x="10" y="10" width="5" height="5" rx="1.2"/><rect x="17" y="10" width="5" height="5" rx="1.2"/><rect x="3" y="17" width="5" height="5" rx="1.2"/><rect x="10" y="17" width="5" height="5" rx="1.2"/><rect x="17" y="17" width="5" height="5" rx="1.2"/></svg>"##;
+const SVG_FINDER_FACE: &str = r##"<svg class="icon-svg" viewBox="0 0 32 32"><defs><linearGradient id="fgB" x1="0" y1="0" x2="0" y2="1"><stop offset="0%" stop-color="#5AC8FA"/><stop offset="100%" stop-color="#007AFF"/></linearGradient></defs><rect width="32" height="32" rx="7" fill="url(#fgB)"/><path d="M17.2 0H32v32H15.6c-.8-7.5.5-11.8 1.9-13.4l-3.4-.6c0-6.2 1.6-12.7 3.1-18z" fill="#F4F7FC"/><rect x="8.6" y="10" width="2.4" height="4.4" rx="1.2" fill="#1D2736"/><rect x="21" y="10" width="2.4" height="4.4" rx="1.2" fill="#1D2736"/><path d="M7.6 21.4c4.2 5.2 12.6 5.2 16.8 0" fill="none" stroke="#1D2736" stroke-width="2.2" stroke-linecap="round"/></svg>"##;
 
 const SVG_LAYERS: &str = r##"<svg class="icon-svg icon-lg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polygon points="12 2 2 7 12 12 22 7 12 2"/><polyline points="2 12 12 17 22 12"/><polyline points="2 17 12 22 22 17"/></svg>"##;
 const SVG_BACK: &str = r##"<svg class="icon-svg icon-sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="19" y1="12" x2="5" y2="12"/><polyline points="12 19 5 12 12 5"/></svg>"##;
@@ -49,9 +54,9 @@ pub fn build_studio_html() -> String {
         <div class="brand-text">
           <div class="brand-title-row">
             <h1 class="brand-title">GlassForge</h1>
-            <span id="env-badge" class="env-pill">v2.1.0 · Tahoe 26 · Rust · Win11</span>
+            <span id="env-badge" class="env-pill">v3.0.0 · macOS Edition · Rust · Win11</span>
           </div>
-          <p class="brand-subtitle">macOS Tahoe 26 Liquid Glass · Control Center &amp; Spotlight</p>
+          <p class="brand-subtitle">Complete macOS Desktop · Control Center, Notification Widgets, Launchpad, Stacks &amp; Stage Manager</p>
         </div>
       </div>
 
@@ -60,20 +65,24 @@ pub fn build_studio_html() -> String {
           <span class="status-dot"></span>
           <span id="master-status-text">3/3 DLLs Verified · 1.0 ms</span>
         </span>
-        <button id="btn-open-spotlight" type="button" class="btn btn-soft btn-sm" title="Open Tahoe 26 Liquid Glass Spotlight (Ctrl+Alt+Space)">
+        <button id="btn-open-launchpad" type="button" class="btn btn-soft btn-sm" title="Open Full-Screen Launchpad (Ctrl+Alt+L)">
+          {SVG_GRID_LP}
+          <span>Launchpad</span>
+        </button>
+        <button id="btn-open-spotlight" type="button" class="btn btn-soft btn-sm" title="Open macOS Spotlight Search (Ctrl+Alt+Space)">
           {SVG_SEARCH}
           <span>Spotlight</span>
         </button>
-        <button type="button" data-nav="tray" class="btn btn-soft btn-sm" title="System Tray &amp; Modular Control Center">
+        <button type="button" data-nav="tray" class="btn btn-soft btn-sm" title="System Tray &amp; Control Center">
           {SVG_TUNE}
           <span>Tray &amp; Controls</span>
         </button>
-        <button id="btn-restore" type="button" class="btn btn-secondary" title="Restores native Windows 11 taskbar and DWM defaults (Ctrl+Alt+Shift+R)">
+        <button id="btn-restore" type="button" class="btn btn-secondary" title="Restores native Windows 11 taskbar, wallpaper, and DWM defaults (Ctrl+Alt+Shift+R)">
           <span>Restore Win11</span>
         </button>
         <button id="btn-apply" type="button" class="btn btn-primary">
           {SVG_SPARKLE}
-          <span id="btn-apply-label">Apply Tahoe 26 Glass</span>
+          <span id="btn-apply-label">Apply macOS Glass</span>
         </button>
       </div>
     </div>
@@ -95,7 +104,7 @@ pub fn build_studio_html() -> String {
           <div class="service-box">
             <div class="dll-meta">
               <span class="mono-sm">GlassForge.exe</span>
-              <span id="daemon-pid-text" class="mono-sm body-sm">PID 4812 · 14.2 MB · ABI v3</span>
+              <span id="daemon-pid-text" class="mono-sm body-sm">PID 4812 · 14.2 MB · ABI v4</span>
             </div>
             <button id="btn-restart-daemon" type="button" class="btn btn-secondary btn-xs">
               {SVG_REFRESH}<span>Restart</span>
@@ -110,7 +119,7 @@ pub fn build_studio_html() -> String {
               <h2 class="title-md">Native x64 Hook Modules</h2>
               <p class="body-sm">Direct2D, UpdateLayeredWindow &amp; DWM bridge</p>
             </div>
-            <span class="arch-badge">ABI v3</span>
+            <span class="arch-badge">ABI v4</span>
           </header>
 
           <label class="section-stack" style="gap:4px;">
@@ -195,16 +204,17 @@ pub fn build_studio_html() -> String {
           </div>
         </div>
 
-        <!-- Live Interactive macOS Tahoe 26 Desktop Preview -->
+        <!-- Live Interactive macOS Desktop Preview -->
         <div class="card card-compact">
           <div class="row-between" style="flex-wrap:nowrap;gap:8px;">
             <div class="row-gap-sm text-primary" style="min-width:0;">
               <svg class="icon-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" style="flex-shrink:0;"><rect x="2" y="3" width="20" height="14" rx="2"/><line x1="8" y1="21" x2="16" y2="21"/><line x1="12" y1="17" x2="12" y2="21"/></svg>
-              <h2 class="title-md truncate">Tahoe 26 Desktop Preview</h2>
+              <h2 class="title-md truncate">Live macOS Desktop Preview</h2>
             </div>
             <div class="row-gap-xs" style="flex-shrink:0;white-space:nowrap;">
               <div class="seg-group" role="group" aria-label="Wallpaper">
-                <button id="btn-wp-wave" type="button" class="seg-btn active">Tahoe Wave</button>
+                <button id="btn-wp-mesh" type="button" class="seg-btn active">macOS Mesh</button>
+                <button id="btn-wp-wave" type="button" class="seg-btn">Tahoe Wave</button>
                 <button id="btn-wp-alpine" type="button" class="seg-btn">Alpine</button>
               </div>
               <div class="seg-group" role="group" aria-label="Preview window mode">
@@ -216,14 +226,12 @@ pub fn build_studio_html() -> String {
           </div>
 
           <div id="desktop-stage" class="desktop-stage">
-            <img id="stage-wallpaper-img" src="/tahoe-wave.jpg" alt="macOS Tahoe 26 Liquid Glass Wave" class="stage-wallpaper">
+            <img id="stage-wallpaper-img" src="/macos-mesh.jpg" alt="macOS Warm Mesh Gradient Wallpaper" class="stage-wallpaper">
 
-            <!-- Authentic macOS Tahoe 26 Transparent Borderless Menu Bar -->
-            <div id="preview-menubar" class="preview-menubar">
+            <!-- Authentic macOS Frosted Menu Bar (`00:36`, `04:50`) -->
+            <div id="preview-menubar" class="preview-menubar frosted">
               <div class="mb-left">
-                <button id="menubar-btn-apple" type="button" class="mb-icon-btn" title="Tahoe System Menu">
-                  <svg class="icon-svg icon-sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="8"/><circle cx="12" cy="12" r="3" fill="currentColor"/></svg>
-                </button>
+                <button id="menubar-btn-apple" type="button" class="mb-icon-btn" title="Apple Menu">{SVG_APPLE}</button>
                 <button id="menubar-btn-app" type="button" class="mb-item mb-app">Finder</button>
                 <span class="mb-item">File</span>
                 <span class="mb-item">Edit</span>
@@ -233,24 +241,102 @@ pub fn build_studio_html() -> String {
                 <span class="mb-item">Help</span>
               </div>
               <div class="mb-right">
+                <span class="mb-bat-pill" title="Battery 100%"><span>100%</span><span class="mb-bat-shell"><span class="mb-bat-fill"></span></span></span>
                 <button id="menubar-btn-wifi" type="button" class="mb-icon-btn" title="Wi-Fi Popover"><span id="menubar-icon-wifi">{SVG_WIFI}</span></button>
-                <button id="menubar-btn-spotlight" type="button" class="mb-icon-btn" title="Tahoe 26 Spotlight Search">{SVG_SEARCH}</button>
-                <button id="menubar-btn-control-center" type="button" class="mb-icon-btn" title="Modular Liquid Glass Control Center" aria-expanded="false">{SVG_TUNE}</button>
-                <span id="preview-clock" class="mb-item" style="font-weight:600;padding:2px 6px;">Thu Jun 12  2:56 PM</span>
+                <button id="menubar-btn-spotlight" type="button" class="mb-icon-btn" title="Spotlight Search">{SVG_SEARCH}</button>
+                <button id="menubar-btn-control-center" type="button" class="mb-icon-btn" title="macOS Control Center" aria-expanded="false">{SVG_TUNE}</button>
+                <button id="menubar-btn-siri" type="button" class="mb-icon-btn" title="Siri / Spotlight"><span class="mb-siri-orb"></span></button>
+                <button id="menubar-btn-clock" type="button" class="mb-item" title="Click for Notification Center &amp; Widgets" style="font-weight:600;padding:2px 6px;"><span id="preview-clock">Sat Feb 15  12:45 PM</span></button>
               </div>
             </div>
 
-            <!-- Liquid Glass Apple/Tahoe Menu (`b_433.0s.png`) -->
+            <!-- Authentic macOS Apple Menu (`00:48`) -->
             <div id="preview-apple-menu" class="hidden tahoe-float-menu tahoe-glass-surface">
-              <button type="button" class="tmenu-row" data-amenu="about"><span>About GlassForge 26</span><span class="tmenu-sc">⌘I</span></button>
-              <button type="button" class="tmenu-row" data-amenu="settings"><span>System Settings…</span></button>
-              <button type="button" class="tmenu-row" data-amenu="spotlight"><span>Applications &amp; Spotlight</span><span class="tmenu-sc">⌃⌥␣</span></button>
+              <button type="button" class="tmenu-row" data-amenu="about"><span>About This Mac</span></button>
               <div class="tmenu-sep"></div>
-              <button type="button" class="tmenu-row" data-amenu="clear"><span>Preset: Clear Glass</span></button>
-              <button type="button" class="tmenu-row" data-amenu="tinted"><span>Preset: Tinted Mist</span></button>
-              <button type="button" class="tmenu-row" data-amenu="midnight"><span>Preset: Midnight Glass</span></button>
+              <button type="button" class="tmenu-row" data-amenu="settings"><span>System Settings…</span></button>
+              <button type="button" class="tmenu-row" data-amenu="launchpad"><span>Launchpad</span><span class="tmenu-sc">⌃⌥L</span></button>
+              <button type="button" class="tmenu-row" data-amenu="spotlight"><span>Spotlight Search…</span><span class="tmenu-sc">⌃⌥␣</span></button>
+              <div class="tmenu-sep"></div>
+              <button type="button" class="tmenu-row" data-amenu="clear"><span>Glass: Clear</span></button>
+              <button type="button" class="tmenu-row" data-amenu="tinted"><span>Glass: Tinted Mist</span></button>
+              <button type="button" class="tmenu-row" data-amenu="midnight"><span>Glass: Midnight</span></button>
               <div class="tmenu-sep"></div>
               <button type="button" class="tmenu-row" data-amenu="menubar-style"><span>Toggle Transparent Menu Bar</span></button>
+            </div>
+
+            <!-- Authentic macOS Sequoia Control Center (`01:06`, `04:50`) -->
+            <div id="preview-macos-cc" class="hidden macos-cc-panel" role="dialog" aria-label="macOS Control Center">
+              <div class="tahoe-cc-top-grid">
+                <div class="mcc-card">
+                  <button id="mcc-wifi" type="button" class="mcc-row"><span class="mcc-badge">{SVG_WIFI}</span><div class="dll-meta"><span style="font-size:11px;font-weight:700;">Wi-Fi</span><span id="mcc-wifi-sub" style="font-size:9.5px;opacity:0.72;">Connected</span></div></button>
+                  <button id="mcc-bt" type="button" class="mcc-row"><span class="mcc-badge">{SVG_BT}</span><div class="dll-meta"><span style="font-size:11px;font-weight:700;">Bluetooth</span><span style="font-size:9.5px;opacity:0.72;">On</span></div></button>
+                  <button id="mcc-airdrop" type="button" class="mcc-row"><span class="mcc-badge">{SVG_SPARKLE}</span><div class="dll-meta"><span style="font-size:11px;font-weight:700;">AirDrop</span><span id="mcc-preset-sub" style="font-size:9.5px;opacity:0.72;">Clear Glass</span></div></button>
+                </div>
+                <div style="display:flex;flex-direction:column;gap:6px;">
+                  <div class="mcc-card" style="padding:6px 8px;">
+                    <button id="mcc-focus" type="button" class="mcc-row"><span id="mcc-focus-badge" class="mcc-badge off">{SVG_MOON}</span><div class="dll-meta"><span style="font-size:11px;font-weight:700;">Focus</span><span id="mcc-focus-sub" style="font-size:9.5px;opacity:0.72;">Off</span></div></button>
+                  </div>
+                  <div class="mcc-sq-grid">
+                    <button id="mcc-stage" type="button" class="mcc-sq-btn"><span>◫</span><span>Stage<br>Manager</span></button>
+                    <button id="mcc-mirror" type="button" class="mcc-sq-btn"><span>❐</span><span>Screen<br>Mirroring</span></button>
+                  </div>
+                </div>
+              </div>
+              <div class="mcc-card">
+                <div class="row-between"><span style="font-size:10.5px;font-weight:700;">Display</span><span id="mcc-disp-val" class="mono-sm" style="font-size:10px;opacity:0.72;">88%</span></div>
+                <input id="mcc-slider-disp" type="range" min="20" max="100" value="88" class="mcc-pill-slider">
+              </div>
+              <div class="mcc-card">
+                <div class="row-between"><span style="font-size:10.5px;font-weight:700;">Sound</span><span id="mcc-snd-val" class="mono-sm" style="font-size:10px;opacity:0.72;">72%</span></div>
+                <input id="mcc-slider-snd" type="range" min="0" max="100" value="72" class="mcc-pill-slider">
+              </div>
+              <div class="mcc-card" style="flex-direction:row;align-items:center;justify-content:space-between;padding:6px 8px;">
+                <div class="row-gap-xs"><span style="width:28px;height:28px;border-radius:7px;background:linear-gradient(135deg,#FF375F,#AF52DE);color:#FFF;display:flex;align-items:center;justify-content:center;font-size:12px;">♫</span><div class="dll-meta"><span style="font-size:11px;font-weight:700;">Now Playing</span><span style="font-size:9.5px;opacity:0.7;">System Audio Ready</span></div></div>
+                <div class="row-gap-xs"><span style="font-size:11px;font-weight:700;opacity:0.8;">▶</span><span style="font-size:11px;font-weight:700;opacity:0.8;">▶▶</span></div>
+              </div>
+            </div>
+
+            <!-- Interactive Notification Center & Widgets Sidebar (`01:40`, `01:44`) -->
+            <div id="preview-nc-drawer" class="hidden preview-nc-drawer">
+              <div id="preview-nc-notif" class="nc-card">
+                <div class="row-between"><span style="font-size:11px;font-weight:700;">GlassForge macOS</span><button id="btn-nc-clear" type="button" style="border:none;background:rgba(0,0,0,0.08);border-radius:999px;padding:1px 7px;font-size:9.5px;font-weight:600;cursor:pointer;">Clear</button></div>
+                <p style="font-size:10px;opacity:0.78;margin-top:3px;">Live Control Center, Launchpad &amp; Fan Stacks active.</p>
+              </div>
+              <div class="nc-card nc-weather">
+                <div class="row-between"><span style="font-size:11px;font-weight:700;">Local Weather</span><span style="font-size:10px;opacity:0.86;">Mostly Clear</span></div>
+                <div class="row-between" style="margin-top:2px;"><span style="font-size:26px;font-weight:300;line-height:28px;">72°</span><span style="font-size:9.5px;opacity:0.85;">H:75° L:59°</span></div>
+              </div>
+              <div class="nc-card">
+                <span style="font-size:10.5px;font-weight:700;">Batteries &amp; System</span>
+                <div class="nc-rings">
+                  <div><div class="nc-ring">⚡</div><span style="font-size:9px;font-weight:600;">100%</span></div>
+                  <div><div class="nc-ring">♫</div><span style="font-size:9px;font-weight:600;">72%</span></div>
+                  <div><div class="nc-ring">☀</div><span style="font-size:9px;font-weight:600;">88%</span></div>
+                  <div><div class="nc-ring">◈</div><span style="font-size:9px;font-weight:600;">44%</span></div>
+                </div>
+              </div>
+            </div>
+
+            <!-- Interactive Stage Manager Left Strip (`04:55`, `05:04`) -->
+            <div id="preview-stage-strip" class="hidden preview-stage-strip">
+              <button type="button" data-sm-app="terminal" class="sm-thumb"><span style="color:#007AFF;">● ● ●</span><span>Terminal</span></button>
+              <button type="button" data-sm-app="notes" class="sm-thumb"><span style="color:#FF9F0A;">● ● ●</span><span>Notes</span></button>
+              <button type="button" data-sm-app="settings" class="sm-thumb"><span style="color:#636366;">● ● ●</span><span>Settings</span></button>
+            </div>
+
+            <!-- Interactive Preview Full-Stage Launchpad (`01:56`, `02:00`) -->
+            <div id="preview-launchpad" class="hidden preview-launchpad">
+              <input id="preview-lp-search" type="text" class="lp-search" placeholder="🔍 Search">
+              <div id="preview-lp-grid" class="lp-grid"></div>
+            </div>
+
+            <!-- Interactive Preview Downloads Curved Fan Stack (`02:04`, `02:16`) -->
+            <div id="preview-fan-stack" class="hidden preview-fan-stack">
+              <div class="fan-row"><span class="fan-pill">Open in Finder ↗</span><span class="fan-thumb" style="background:#007AFF;color:#FFF;">↗</span></div>
+              <div class="fan-row"><span class="fan-pill">Mac_Tutorial_Notes.pdf</span><span class="fan-thumb">PDF</span></div>
+              <div class="fan-row"><span class="fan-pill">GlassForge-v3.0.zip</span><span class="fan-thumb">ZIP</span></div>
+              <div class="fan-row"><span class="fan-pill">Desktop_Wallpaper.jpg</span><span class="fan-thumb">IMG</span></div>
             </div>
 
             <!-- Liquid Glass Wi-Fi Popover (`t_399.0s.png`) -->
@@ -384,7 +470,7 @@ pub fn build_studio_html() -> String {
                     <div class="sb-item"><span>◈</span><span>Crates</span></div>
                   </div>
                   <div class="win-content">
-                    <div class="row-between"><span class="title-md truncate" style="color:inherit;">GlassForge 26</span><span class="mono-sm">ABI v3</span></div>
+                    <div class="row-between"><span class="title-md truncate" style="color:inherit;">GlassForge 3.0</span><span class="mono-sm">ABI v4</span></div>
                     <div class="crate-grid">
                       <div class="crate-tile">
                         <span class="text-primary">{SVG_MEM}</span>
@@ -447,10 +533,10 @@ pub fn build_studio_html() -> String {
                 </div>
                 <div class="term-body">
                   <span style="color:#409CFF;">$ cargo build --release</span>
-                  <span style="opacity:0.78;">Compiling glassforge v2.1.0 (Tahoe 26)</span>
+                  <span style="opacity:0.78;">Compiling glassforge v3.0.0 (macOS Desktop)</span>
                   <span>dwm_glass.dll · specular rim active</span>
-                  <span>tahoe_dock.dll · bilinear Genie armed</span>
-                  <span style="color:#30D158;">menubar_hook.dll · transparent bar live</span>
+                  <span>tahoe_dock.dll · Launchpad, Fan Stacks &amp; Stage Manager</span>
+                  <span style="color:#30D158;">menubar_hook.dll · Control Center, Widgets &amp; Spotlight</span>
                 </div>
               </div>
 
@@ -545,19 +631,24 @@ pub fn build_studio_html() -> String {
                   <span class="text-primary">{SVG_LAYERS}</span>
                 </div>
                 <div class="win-pane">
-                  <span class="mono-sm text-primary truncate">Rust · Native Win32 · v2.1.0</span>
-                  <span class="body-sm truncate">3/3 x64 Hook DLLs · Tahoe 26 Liquid Glass</span>
+                  <span class="mono-sm text-primary truncate">Rust · Native Win32 · v3.0.0</span>
+                  <span class="body-sm truncate">3/3 x64 Hook DLLs · Authentic macOS Desktop</span>
                 </div>
               </div>
             </div>
 
-            <!-- Authentic macOS Tahoe 26 Floating Liquid Glass Dock -->
+            <!-- Authentic macOS Floating Dock (Finder, Launchpad, Apps | Downloads Fan Stack, GlassForge, Trash) -->
             <div id="preview-dock-wrapper" class="dock-wrap-bottom-float">
               <div id="preview-dock" class="preview-dock tahoe-glass-surface">
                 <button id="dock-icon-finder" type="button" class="dock-slot-btn">
                   <span class="dock-tip">Finder</span>
-                  <div class="classic-dock-icon d-finder"><svg class="icon-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"/></svg></div>
+                  <div class="classic-dock-icon d-finder" style="padding:0;overflow:hidden;">{SVG_FINDER_FACE}</div>
                   <span id="dock-dot-finder" class="dock-dot"></span>
+                </button>
+                <button id="dock-icon-launchpad" type="button" class="dock-slot-btn">
+                  <span class="dock-tip">Apps</span>
+                  <div class="classic-dock-icon d-launchpad" style="flex-direction:column;gap:3px;padding:6px 5px;"><div style="width:100%;height:6px;border-radius:999px;background:rgba(150,156,166,0.85);"></div><div class="lp-mini-3x3" style="grid-template-columns:repeat(3,1fr);grid-template-rows:repeat(2,1fr);width:100%;gap:2.5px;"><span style="background:#FF8A2B"></span><span style="background:#FF3B8B"></span><span style="background:#2CE5B5"></span><span style="background:#C58CFF"></span><span style="background:#5AC8FA"></span><span style="background:#C7CBD1"></span></div></div>
+                  <span class="dock-dot off"></span>
                 </button>
                 <button id="dock-icon-safari" type="button" class="dock-slot-btn">
                   <span class="dock-tip">Safari</span>
@@ -580,6 +671,11 @@ pub fn build_studio_html() -> String {
                   <span id="dock-dot-settings" class="dock-dot off"></span>
                 </button>
                 <div id="preview-dock-separator" class="dock-sep-v"></div>
+                <button id="dock-icon-downloads" type="button" class="dock-slot-btn">
+                  <span class="dock-tip">Downloads</span>
+                  <div class="classic-dock-icon d-downloads"><svg class="icon-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"/><polyline points="9 13 12 16 15 13"/><line x1="12" y1="10" x2="12" y2="16"/></svg></div>
+                  <span class="dock-dot off"></span>
+                </button>
                 <button id="dock-icon-glassforge" type="button" class="dock-slot-btn">
                   <span class="dock-tip">GlassForge</span>
                   <div class="classic-dock-icon d-glassforge"><svg class="icon-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polygon points="12 2 2 7 12 12 22 7 12 2"/><polyline points="2 12 12 17 22 12"/><polyline points="2 17 12 22 22 17"/></svg></div>
@@ -670,6 +766,26 @@ pub fn build_studio_html() -> String {
                 <button id="switch-autohide" type="button" role="switch" aria-checked="false" class="switch-btn switch-sm"><span class="switch-thumb"></span></button>
               </label>
             </div>
+
+            <div class="row-between">
+              <span class="label-sm" style="color:var(--on-surface);">Downloads Stack</span>
+              <div class="seg-group" role="group" aria-label="Downloads stack view">
+                <button type="button" data-stack-view="0" class="seg-btn stack-view-btn active">Fan</button>
+                <button type="button" data-stack-view="1" class="seg-btn stack-view-btn">Grid</button>
+                <button type="button" data-stack-view="2" class="seg-btn stack-view-btn">List</button>
+              </div>
+            </div>
+
+            <div class="grid-2">
+              <label class="row-between" style="cursor:pointer;">
+                <span class="label-sm" style="color:var(--on-surface);">Stage Manager</span>
+                <button id="switch-stage-manager" type="button" role="switch" aria-checked="false" class="switch-btn switch-sm"><span class="switch-thumb"></span></button>
+              </label>
+              <label class="row-between" style="cursor:pointer;">
+                <span class="label-sm" style="color:var(--on-surface);">Apply Wallpaper</span>
+                <button id="switch-apply-wallpaper" type="button" role="switch" aria-checked="false" class="switch-btn switch-sm"><span class="switch-thumb"></span></button>
+              </label>
+            </div>
           </article>
 
           <!-- Card 2: macOS Tahoe 26 Appearance (`frame_15_236.7s.png`) -->
@@ -717,8 +833,16 @@ pub fn build_studio_html() -> String {
             <div class="row-between divider-top">
               <span class="label-sm" style="color:var(--on-surface);">Menu Bar Style</span>
               <div class="seg-group" role="group" aria-label="Menu bar transparency">
-                <button type="button" data-mb-trans="true" class="seg-btn mb-trans-btn active">Tahoe Clear</button>
-                <button type="button" data-mb-trans="false" class="seg-btn mb-trans-btn">Frosted</button>
+                <button type="button" data-mb-trans="false" class="seg-btn mb-trans-btn active">macOS Frosted</button>
+                <button type="button" data-mb-trans="true" class="seg-btn mb-trans-btn">Tahoe Clear</button>
+              </div>
+            </div>
+
+            <div class="row-between">
+              <span class="label-sm" style="color:var(--on-surface);">Control Center</span>
+              <div class="seg-group" role="group" aria-label="Control center style">
+                <button type="button" data-cc-style="0" class="seg-btn cc-style-btn active">macOS Classic</button>
+                <button type="button" data-cc-style="1" class="seg-btn cc-style-btn">Tahoe Modular</button>
               </div>
             </div>
 
@@ -729,8 +853,8 @@ pub fn build_studio_html() -> String {
 
             <div class="service-box" style="margin-top:auto;">
               <div class="dll-meta">
-                <span class="label-sm" style="color:var(--on-surface);font-weight:600;">Global Hotkeys</span>
-                <span class="mono-sm body-sm">Ctrl+Alt+G (Studio) · Ctrl+Alt+Space (Spotlight) · Ctrl+Alt+Shift+R (Restore)</span>
+                <span class="label-sm" style="color:var(--on-surface);font-weight:600;">macOS Global Hotkeys</span>
+                <span class="mono-sm body-sm">Ctrl+Alt+Space (Spotlight) · Ctrl+Alt+L (Launchpad) · Ctrl+Alt+↑ (Mission Control) · Ctrl+Alt+S (Stage) · Ctrl+Alt+←/→ (Tile) · Ctrl+Alt+Shift+R (Restore)</span>
               </div>
             </div>
           </article>
@@ -754,7 +878,7 @@ pub fn build_studio_html() -> String {
         <div class="brand-text">
           <div class="brand-title-row">
             <h1 class="brand-title">dwm_glass.dll</h1>
-            <span class="env-pill">v2.1.0 · x64</span>
+            <span class="env-pill">v3.0.0 · x64</span>
           </div>
           <p class="brand-subtitle">DirectComposition blur pass &amp; Tahoe 26 specular rim compositor hook</p>
         </div>
@@ -825,7 +949,7 @@ pub fn build_studio_html() -> String {
           <section class="card">
             <h2 class="title-md">Crate &amp; Toolchain Metadata</h2>
             <div class="meta-list">
-              <div class="meta-row"><span class="label-md body-sm">Rust Crate</span><span class="mono-sm">dwm-glass v2.1.0</span></div>
+              <div class="meta-row"><span class="label-md body-sm">Rust Crate</span><span class="mono-sm">dwm-glass v3.0.0</span></div>
               <div class="meta-row"><span class="label-md body-sm">Toolchain</span><span class="mono-sm">rustc stable (msvc-x64)</span></div>
               <div class="meta-row"><span class="label-md body-sm">Compositor</span><span class="mono-sm">Direct2D + Win11 DWM</span></div>
               <div class="meta-row"><span class="label-md body-sm">Binary Path</span><span id="dwm-bin-path" class="mono-sm body-sm meta-path">dwm_glass.dll</span></div>
@@ -856,9 +980,9 @@ pub fn build_studio_html() -> String {
         <div class="brand-text">
           <div class="brand-title-row">
             <h1 class="brand-title">tahoe_dock.dll</h1>
-            <span class="env-pill">v2.1.0 · x64</span>
+            <span class="env-pill">v3.0.0 · x64</span>
           </div>
-          <p class="brand-subtitle">Two-layer anti-aliased Liquid Glass Dock, dynamic pill widening, launch bounce &amp; bilinear Genie</p>
+          <p class="brand-subtitle">Floating Dock, Launchpad, Downloads Fan Stack, Stage Manager, Mission Control &amp; Cmd+Tab</p>
         </div>
       </div>
       <div class="header-actions">
@@ -927,7 +1051,7 @@ pub fn build_studio_html() -> String {
           <section class="card">
             <h2 class="title-md">Crate &amp; Toolchain Metadata</h2>
             <div class="meta-list">
-              <div class="meta-row"><span class="label-md body-sm">Rust Crate</span><span class="mono-sm">tahoe-dock v2.1.0</span></div>
+              <div class="meta-row"><span class="label-md body-sm">Rust Crate</span><span class="mono-sm">tahoe-dock v3.0.0</span></div>
               <div class="meta-row"><span class="label-md body-sm">Toolchain</span><span class="mono-sm">rustc stable (msvc-x64)</span></div>
               <div class="meta-row"><span class="label-md body-sm">Renderer</span><span class="mono-sm">Direct2D Layered + Acrylic</span></div>
               <div class="meta-row"><span class="label-md body-sm">Binary Path</span><span id="dock-bin-path" class="mono-sm body-sm meta-path">tahoe_dock.dll</span></div>
@@ -958,9 +1082,9 @@ pub fn build_studio_html() -> String {
         <div class="brand-text">
           <div class="brand-title-row">
             <h1 class="brand-title">menubar_hook.dll</h1>
-            <span class="env-pill">v2.1.0 · x64</span>
+            <span class="env-pill">v3.0.0 · x64</span>
           </div>
-          <p class="brand-subtitle">Transparent Tahoe 26 Menu Bar, Modular Control Center, Liquid Glass Menus &amp; Spotlight</p>
+          <p class="brand-subtitle">macOS Menu Bar, Control Center, Notification Center &amp; Widgets, About This Mac &amp; Spotlight</p>
         </div>
       </div>
       <div class="header-actions">
@@ -1029,7 +1153,7 @@ pub fn build_studio_html() -> String {
           <section class="card">
             <h2 class="title-md">Crate &amp; Toolchain Metadata</h2>
             <div class="meta-list">
-              <div class="meta-row"><span class="label-md body-sm">Rust Crate</span><span class="mono-sm">menubar-hook v2.1.0</span></div>
+              <div class="meta-row"><span class="label-md body-sm">Rust Crate</span><span class="mono-sm">menubar-hook v3.0.0</span></div>
               <div class="meta-row"><span class="label-md body-sm">Toolchain</span><span class="mono-sm">rustc stable (msvc-x64)</span></div>
               <div class="meta-row"><span class="label-md body-sm">Renderer</span><span class="mono-sm">Direct2D + DirectWrite</span></div>
               <div class="meta-row"><span class="label-md body-sm">Binary Path</span><span id="menubar-bin-path" class="mono-sm body-sm meta-path">menubar_hook.dll</span></div>
@@ -1060,7 +1184,7 @@ pub fn build_studio_html() -> String {
         <div class="brand-text">
           <div class="brand-title-row">
             <h1 class="brand-title">Menu Bar &amp; Modular Control Center</h1>
-            <span class="env-pill">menubar_hook.dll · v2.1.0</span>
+            <span class="env-pill">menubar_hook.dll · v3.0.0</span>
           </div>
           <p class="brand-subtitle">Configure bridged Win11 tray icons and live macOS Tahoe 26 floating glass controls</p>
         </div>
@@ -1138,11 +1262,11 @@ pub fn build_studio_html() -> String {
           </header>
 
           <div class="desktop-stage stage-tray">
-            <img id="tray-wallpaper-img" src="/tahoe-wave.jpg" alt="Tahoe 26 Wave" class="stage-wallpaper">
+            <img id="tray-wallpaper-img" src="/macos-mesh.jpg" alt="macOS Warm Mesh" class="stage-wallpaper">
 
-            <div class="preview-menubar">
+            <div class="preview-menubar frosted">
               <div class="mb-left">
-                <span class="mb-icon-btn"><svg class="icon-svg icon-sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="8"/><circle cx="12" cy="12" r="3" fill="currentColor"/></svg></span>
+                <span class="mb-icon-btn">{SVG_APPLE}</span>
                 <span class="mb-item mb-app">Finder</span><span class="mb-item">File</span><span class="mb-item">View</span>
               </div>
               <div id="preview-tray-strip" class="mb-right">

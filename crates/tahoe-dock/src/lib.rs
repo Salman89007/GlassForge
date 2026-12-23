@@ -1,8 +1,14 @@
 #![allow(clippy::missing_safety_doc)]
 
+mod app_switcher;
 mod apps;
+mod dock_menu;
 mod dock_window;
+mod folder_stack;
 mod genie_anim;
+mod launchpad;
+mod mission_control;
+mod stage_manager;
 mod taskbar_hider;
 
 use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
@@ -14,7 +20,10 @@ use glassforge_common::{GlassConfig, HookStatus, HostActionCallback, GLASSFORGE_
 use windows::Win32::Foundation::{HWND, LPARAM, WPARAM};
 use windows::Win32::UI::WindowsAndMessaging::{IsWindow, PostMessageW};
 
-use crate::dock_window::{run_dock_loop, WM_DOCK_STOP, WM_DOCK_UPDATE};
+use crate::dock_window::{
+    run_dock_loop, WM_DOCK_APP_SWITCHER, WM_DOCK_LAUNCHPAD, WM_DOCK_MISSION_CONTROL, WM_DOCK_STOP,
+    WM_DOCK_UPDATE,
+};
 use crate::taskbar_hider::TaskbarHider;
 
 struct DockEngine {
@@ -50,6 +59,21 @@ pub(crate) fn dispatch_host_action(action: u32, param: u32) {
     if let Some(func) = cb {
         func(action, param);
     }
+}
+
+fn post_dock_msg(msg: u32) -> u32 {
+    if let Ok(guard) = engine().lock() {
+        if guard.hwnd != 0 {
+            let hwnd = HWND(guard.hwnd as *mut _);
+            unsafe {
+                if IsWindow(hwnd).as_bool() {
+                    let _ = PostMessageW(hwnd, msg, WPARAM(0), LPARAM(0));
+                    return 1;
+                }
+            }
+        }
+    }
+    0
 }
 
 fn ensure_dock_started(guard: &mut DockEngine) {
@@ -127,7 +151,6 @@ pub unsafe extern "C" fn glassforge_dock_apply(cfg: *const GlassConfig) -> u32 {
     guard.config = new_cfg;
 
     if new_cfg.applied != 0 && new_cfg.enable_dock != 0 && new_cfg.dock_hook_mask != 0 {
-        // Completely hide Windows 11 taskbar on all monitors and launch macOS Tahoe Floating Dock
         guard.hider.hide_completely(&new_cfg);
         ensure_dock_started(&mut guard);
         ACTIVE.store(guard.hwnd != 0, Ordering::SeqCst);
@@ -145,6 +168,21 @@ pub unsafe extern "C" fn glassforge_dock_apply(cfg: *const GlassConfig) -> u32 {
 #[no_mangle]
 pub unsafe extern "C" fn glassforge_dock_update(cfg: *const GlassConfig) -> u32 {
     glassforge_dock_apply(cfg)
+}
+
+#[no_mangle]
+pub extern "C" fn glassforge_dock_toggle_launchpad() -> u32 {
+    post_dock_msg(WM_DOCK_LAUNCHPAD)
+}
+
+#[no_mangle]
+pub extern "C" fn glassforge_dock_toggle_mission_control() -> u32 {
+    post_dock_msg(WM_DOCK_MISSION_CONTROL)
+}
+
+#[no_mangle]
+pub extern "C" fn glassforge_dock_toggle_app_switcher() -> u32 {
+    post_dock_msg(WM_DOCK_APP_SWITCHER)
 }
 
 #[no_mangle]

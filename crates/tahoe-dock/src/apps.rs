@@ -2,6 +2,8 @@ use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 
 use glassforge_common::graphics::extract_hicon_bgra;
+use glassforge_common::icons::extract_shell_icon_bgra;
+use glassforge_common::system::is_recycle_bin_non_empty;
 use glassforge_common::taskbar::{get_window_title, is_normal_app_window};
 use glassforge_common::GlassConfig;
 use windows::core::{w, PCWSTR, PWSTR};
@@ -10,14 +12,12 @@ use windows::Win32::System::Threading::{
     GetCurrentProcessId, OpenProcess, QueryFullProcessImageNameW, PROCESS_NAME_FORMAT,
     PROCESS_QUERY_LIMITED_INFORMATION,
 };
-use windows::Win32::UI::Shell::{
-    SHGetFileInfoW, ShellExecuteW, SHFILEINFOW, SHGFI_ICON, SHGFI_LARGEICON,
-};
+use windows::Win32::UI::Shell::ShellExecuteW;
 use windows::Win32::UI::WindowsAndMessaging::{
-    DestroyIcon, EnumWindows, GetClassLongPtrW, GetForegroundWindow, GetWindowThreadProcessId,
-    IsIconic, IsWindow, PostMessageW, SendMessageTimeoutW, SetForegroundWindow, ShowWindow,
-    GCLP_HICON, GCLP_HICONSM, HICON, ICON_BIG, ICON_SMALL2, SMTO_ABORTIFHUNG, SW_MINIMIZE,
-    SW_RESTORE, SW_SHOW, WM_CLOSE, WM_GETICON,
+    EnumWindows, GetClassLongPtrW, GetForegroundWindow, GetWindowThreadProcessId, IsIconic,
+    IsWindow, PostMessageW, SendMessageTimeoutW, SetForegroundWindow, ShowWindow, GCLP_HICON,
+    GCLP_HICONSM, HICON, ICON_BIG, ICON_SMALL2, SMTO_ABORTIFHUNG, SW_MINIMIZE, SW_RESTORE, SW_SHOW,
+    WM_CLOSE, WM_GETICON,
 };
 
 use crate::genie_anim::{animate_minimize_window, animate_restore_window};
@@ -25,7 +25,9 @@ use crate::genie_anim::{animate_minimize_window, animate_restore_window};
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum DockItemKind {
     PinnedApp,
+    Launchpad,
     RunningApp,
+    DownloadsStack,
     GlassForgeStudio,
     Trash,
 }
@@ -40,8 +42,8 @@ pub struct DockItem {
     pub is_running: bool,
     pub icon_bgra: Option<Vec<u8>>,
     pub icon_size: u32,
-    /// Fallback glyph kind for built-in pinned/special tiles if no HICON exists
     pub fallback_glyph: u8,
+    pub trash_has_items: bool,
 }
 
 #[derive(Default)]
@@ -50,18 +52,32 @@ pub struct IconCache {
 }
 
 impl IconCache {
-    pub fn get_or_extract(&mut self, key: &str, hwnd: Option<HWND>, exe_path: Option<&str>) -> Option<Vec<u8>> {
+    pub fn get_or_extract(
+        &mut self,
+        key: &str,
+        hwnd: Option<HWND>,
+        exe_path: Option<&str>,
+    ) -> Option<Vec<u8>> {
         if let Some(cached) = self.by_key.get(key) {
             return cached.clone();
         }
-        let extracted = extract_app_icon(hwnd, exe_path, 48);
+        let extracted = extract_app_icon(hwnd, exe_path, 64);
         self.by_key.insert(key.to_string(), extracted.clone());
         extracted
     }
 }
 
 fn extract_app_icon(hwnd: Option<HWND>, exe_path: Option<&str>, size: u32) -> Option<Vec<u8>> {
-    // 1. Try active window HICON
+    // 1. Prefer extra-large 48/64px Windows shell icon from executable path for maximum sharpness!
+    if let Some(path) = exe_path {
+        if !path.is_empty() && Path::new(path).exists() {
+            if let Some(px) = extract_shell_icon_bgra(path, size) {
+                return Some(px);
+            }
+        }
+    }
+
+    // 2. Active window HICON fallback
     if let Some(h) = hwnd {
         unsafe {
             let mut result = 0usize;
@@ -115,31 +131,6 @@ fn extract_app_icon(hwnd: Option<HWND>, exe_path: Option<&str>, size: u32) -> Op
             }
         }
     }
-
-    // 2. Try SHGetFileInfoW on executable path
-    if let Some(path) = exe_path {
-        if !path.is_empty() && Path::new(path).exists() {
-            let mut wide: Vec<u16> = path.encode_utf16().collect();
-            wide.push(0);
-            unsafe {
-                let mut sfi = SHFILEINFOW::default();
-                let res = SHGetFileInfoW(
-                    PCWSTR(wide.as_ptr()),
-                    windows::Win32::Storage::FileSystem::FILE_FLAGS_AND_ATTRIBUTES(0),
-                    Some(&mut sfi),
-                    std::mem::size_of::<SHFILEINFOW>() as u32,
-                    SHGFI_ICON | SHGFI_LARGEICON,
-                );
-                if res != 0 && !sfi.hIcon.is_invalid() {
-                    let px = extract_hicon_bgra(sfi.hIcon, size);
-                    let _ = DestroyIcon(sfi.hIcon);
-                    if px.is_some() {
-                        return px;
-                    }
-                }
-            }
-        }
-    }
     None
 }
 
@@ -188,7 +179,6 @@ unsafe extern "system" fn enum_dock_windows_proc(hwnd: HWND, lparam: LPARAM) -> 
                 .unwrap_or("App")
                 .to_string();
             let exe_key = stem.to_ascii_lowercase();
-            // Skip background host processes that occasionally expose hidden top-level frames
             if !matches!(
                 exe_key.as_str(),
                 "applicationframehost" | "textinputhost" | "searchhost" | "shellexperiencehost"
@@ -210,18 +200,18 @@ unsafe extern "system" fn enum_dock_windows_proc(hwnd: HWND, lparam: LPARAM) -> 
 fn friendly_label(exe_key: &str, title: &str) -> String {
     match exe_key {
         "explorer" => "Finder".to_string(),
-        "msedge" => "Edge".to_string(),
+        "msedge" => "Safari".to_string(),
         "chrome" => "Chrome".to_string(),
         "firefox" => "Firefox".to_string(),
         "brave" => "Brave".to_string(),
         "windowsterminal" | "wt" => "Terminal".to_string(),
-        "powershell" | "pwsh" => "PowerShell".to_string(),
+        "powershell" | "pwsh" => "Terminal".to_string(),
         "code" => "VS Code".to_string(),
-        "notepad" => "Notepad".to_string(),
-        "systemsettings" => "Settings".to_string(),
+        "notepad" => "Notes".to_string(),
+        "systemsettings" => "System Settings".to_string(),
         "taskmgr" => "Activity Monitor".to_string(),
         "discord" => "Discord".to_string(),
-        "spotify" => "Spotify".to_string(),
+        "spotify" => "Music".to_string(),
         _ => {
             if !title.is_empty() && title.len() <= 18 {
                 title.to_string()
@@ -248,7 +238,7 @@ fn detect_browser_exe() -> (String, &'static str, String) {
     let candidates = [
         (
             PathBuf::from(r"C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe"),
-            "Edge",
+            "Safari",
             "msedge",
         ),
         (
@@ -267,7 +257,7 @@ fn detect_browser_exe() -> (String, &'static str, String) {
             return (p.to_string_lossy().to_string(), lbl, key.to_string());
         }
     }
-    ("msedge.exe".to_string(), "Browser", "msedge".to_string())
+    ("msedge.exe".to_string(), "Safari", "msedge".to_string())
 }
 
 fn detect_vscode_exe() -> (String, &'static str, String) {
@@ -277,7 +267,7 @@ fn detect_vscode_exe() -> (String, &'static str, String) {
         PathBuf::from(r"C:\Program Files\Microsoft VS Code\Code.exe"),
     ];
     if let Some(p) = resolve_first_existing(&candidates) {
-        return (p, "Code", "code".to_string());
+        return (p, "VS Code", "code".to_string());
     }
     (
         r"C:\Windows\System32\notepad.exe".to_string(),
@@ -303,8 +293,9 @@ fn detect_terminal_exe() -> (String, &'static str, String) {
     )
 }
 
-/// Builds the ordered dock item list (Pinned + Live Running + GlassForge Studio + Trash).
-pub fn build_dock_items(cache: &mut IconCache) -> Vec<DockItem> {
+/// Builds the authentic ordered macOS Dock item list:
+/// `[Finder, Launchpad, Browser, Terminal, Code/Notes, System Settings, ...Running Apps] | [Downloads Stack, GlassForge, Trash]`
+pub fn build_dock_items(cache: &mut IconCache, cfg: &GlassConfig) -> Vec<DockItem> {
     let mut running_list = Vec::<RunningWin>::new();
     unsafe {
         let _ = EnumWindows(
@@ -313,7 +304,6 @@ pub fn build_dock_items(cache: &mut IconCache) -> Vec<DockItem> {
         );
     }
 
-    // Group first HWND by exe_key
     let mut running_by_key: HashMap<String, &RunningWin> = HashMap::new();
     for rw in &running_list {
         running_by_key.entry(rw.exe_key.clone()).or_insert(rw);
@@ -323,26 +313,53 @@ pub fn build_dock_items(cache: &mut IconCache) -> Vec<DockItem> {
     let (term_exe, term_lbl, term_key) = detect_terminal_exe();
     let (code_exe, code_lbl, code_key) = detect_vscode_exe();
 
+    let mut items = Vec::with_capacity(16);
+    let mut used_keys = HashSet::<String>::new();
+
+    // 1. Authentic macOS Finder always first (with live running dot!)
+    used_keys.insert("explorer".to_string());
+    let exp_rw = running_by_key.get("explorer").copied();
+    items.push(DockItem {
+        id: "explorer".to_string(),
+        label: "Finder".to_string(),
+        launch_target: r"C:\Windows\explorer.exe".to_string(),
+        kind: DockItemKind::PinnedApp,
+        hwnd: exp_rw.map(|r| r.hwnd.0 as isize),
+        is_running: true, // Finder is always running on macOS!
+        icon_bgra: None,  // Rendered via authentic vector `draw_finder_squircle`!
+        icon_size: 64,
+        fallback_glyph: 1,
+        trash_has_items: false,
+    });
+
+    // 2. Authentic macOS 26 Tahoe Apps launcher right next to Finder (`full_00m05s.png`)
+    if cfg.dock_show_launchpad != 0 {
+        items.push(DockItem {
+            id: "launchpad".to_string(),
+            label: "Apps".to_string(),
+            launch_target: String::new(),
+            kind: DockItemKind::Launchpad,
+            hwnd: None,
+            is_running: false,
+            icon_bgra: None, // Rendered via authentic vector `draw_apps_squircle_styled`!
+            icon_size: 64,
+            fallback_glyph: 8,
+            trash_has_items: false,
+        });
+    }
+
+    // 3. Core Pinned Apps
     let pinned_specs: Vec<(String, String, String, u8)> = vec![
-        (
-            "explorer".to_string(),
-            "Finder".to_string(),
-            r"C:\Windows\explorer.exe".to_string(),
-            1, // Folder
-        ),
-        (browser_key, browser_lbl.to_string(), browser_exe, 2), // Compass / Browser
-        (term_key, term_lbl.to_string(), term_exe, 3),          // Terminal
-        (code_key, code_lbl.to_string(), code_exe, 4),          // Code
+        (browser_key, browser_lbl.to_string(), browser_exe, 2),
+        (term_key, term_lbl.to_string(), term_exe, 3),
+        (code_key, code_lbl.to_string(), code_exe, 4),
         (
             "systemsettings".to_string(),
-            "Settings".to_string(),
+            "System Settings".to_string(),
             "ms-settings:".to_string(),
-            5, // Gear
+            5,
         ),
     ];
-
-    let mut items = Vec::with_capacity(14);
-    let mut used_keys = HashSet::<String>::new();
 
     for (key, label, target, glyph) in pinned_specs {
         used_keys.insert(key.clone());
@@ -358,12 +375,13 @@ pub fn build_dock_items(cache: &mut IconCache) -> Vec<DockItem> {
             hwnd: hwnd_opt.map(|h| h.0 as isize),
             is_running: rw.is_some(),
             icon_bgra: icon,
-            icon_size: 48,
+            icon_size: 64,
             fallback_glyph: glyph,
+            trash_has_items: false,
         });
     }
 
-    // Append up to 6 additional live running apps not already pinned
+    // 4. Up to 6 additional live running apps
     let mut extra_count = 0usize;
     for rw in &running_list {
         if extra_count >= 6 {
@@ -382,13 +400,29 @@ pub fn build_dock_items(cache: &mut IconCache) -> Vec<DockItem> {
             hwnd: Some(rw.hwnd.0 as isize),
             is_running: true,
             icon_bgra: icon,
-            icon_size: 48,
+            icon_size: 64,
             fallback_glyph: 0,
+            trash_has_items: false,
         });
         extra_count += 1;
     }
 
-    // Right side after glass divider: GlassForge Studio + Trash
+    // 5. Right of vertical divider: Downloads Stack + GlassForge Studio + Trash (`02:04`, `02:20`)
+    if cfg.dock_show_downloads != 0 {
+        items.push(DockItem {
+            id: "downloads_stack".to_string(),
+            label: "Downloads".to_string(),
+            launch_target: "shell:Downloads".to_string(),
+            kind: DockItemKind::DownloadsStack,
+            hwnd: None,
+            is_running: false,
+            icon_bgra: None,
+            icon_size: 64,
+            fallback_glyph: 9,
+            trash_has_items: false,
+        });
+    }
+
     items.push(DockItem {
         id: "glassforge_studio".to_string(),
         label: "GlassForge".to_string(),
@@ -397,8 +431,9 @@ pub fn build_dock_items(cache: &mut IconCache) -> Vec<DockItem> {
         hwnd: None,
         is_running: true,
         icon_bgra: None,
-        icon_size: 48,
-        fallback_glyph: 6, // Layers emblem
+        icon_size: 64,
+        fallback_glyph: 6,
+        trash_has_items: false,
     });
 
     items.push(DockItem {
@@ -409,8 +444,9 @@ pub fn build_dock_items(cache: &mut IconCache) -> Vec<DockItem> {
         hwnd: None,
         is_running: false,
         icon_bgra: None,
-        icon_size: 48,
-        fallback_glyph: 7, // Trash emblem
+        icon_size: 64,
+        fallback_glyph: 7,
+        trash_has_items: is_recycle_bin_non_empty(),
     });
 
     items
@@ -455,11 +491,6 @@ pub fn activate_or_launch_animated(
             let _ = ShellExecuteW(None, w!("open"), PCWSTR(wide.as_ptr()), None, None, SW_SHOW);
         }
     }
-}
-
-#[allow(dead_code)]
-pub fn activate_or_launch(item: &DockItem) {
-    activate_or_launch_animated(item, 0, 0, GlassConfig::default());
 }
 
 pub fn close_item_window(item: &DockItem) {

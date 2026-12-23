@@ -411,6 +411,56 @@ impl DllPipeline {
         }
     }
 
+    pub fn open_about_mac(&mut self) {
+        if let Some(lib) = &self.menubar.lib {
+            unsafe {
+                if let Ok(func) = lib.get::<InitFn>(b"glassforge_menubar_open_about_mac\0") {
+                    let _ = func();
+                }
+            }
+        }
+    }
+
+    pub fn toggle_notifications(&mut self) {
+        if let Some(lib) = &self.menubar.lib {
+            unsafe {
+                if let Ok(func) = lib.get::<InitFn>(b"glassforge_menubar_toggle_notifications\0") {
+                    let _ = func();
+                }
+            }
+        }
+    }
+
+    pub fn toggle_launchpad(&mut self) {
+        if let Some(lib) = &self.dock.lib {
+            unsafe {
+                if let Ok(func) = lib.get::<InitFn>(b"glassforge_dock_toggle_launchpad\0") {
+                    let _ = func();
+                }
+            }
+        }
+    }
+
+    pub fn toggle_mission_control(&mut self) {
+        if let Some(lib) = &self.dock.lib {
+            unsafe {
+                if let Ok(func) = lib.get::<InitFn>(b"glassforge_dock_toggle_mission_control\0") {
+                    let _ = func();
+                }
+            }
+        }
+    }
+
+    pub fn toggle_app_switcher(&mut self) {
+        if let Some(lib) = &self.dock.lib {
+            unsafe {
+                if let Ok(func) = lib.get::<InitFn>(b"glassforge_dock_toggle_app_switcher\0") {
+                    let _ = func();
+                }
+            }
+        }
+    }
+
     pub fn telemetry(&self) -> PipelineTelemetry {
         let dlls = vec![self.dwm.info(), self.dock.info(), self.menubar.info()];
         let verified_count = dlls.iter().filter(|d| d.verified).count() as u32;

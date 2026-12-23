@@ -3,6 +3,7 @@ use std::path::PathBuf;
 
 fn main() {
     println!("cargo:rerun-if-changed=../../assets/app.manifest");
+    println!("cargo:rerun-if-changed=../../assets/macos_mesh.jpg");
     println!("cargo:rerun-if-changed=../../assets/tahoe_wallpaper.png");
     println!("cargo:rerun-if-changed=../../assets/tahoe_wave.jpg");
 
@@ -19,11 +20,11 @@ fn main() {
     res.set_icon(ico_path.to_str().expect("ico path utf8"));
     res.set_manifest_file("../../assets/app.manifest");
     res.set("ProductName", "GlassForge");
-    res.set("ProductVersion", "2.1.0.0");
-    res.set("FileVersion", "2.1.0.0");
+    res.set("ProductVersion", "3.0.0.0");
+    res.set("FileVersion", "3.0.0.0");
     res.set(
         "FileDescription",
-        "GlassForge v2.1.0 - Windows 11 to macOS Tahoe 26 Liquid Glass",
+        "GlassForge v3.0.0 - Authentic macOS Desktop & Liquid Glass for Windows 11",
     );
     res.set("OriginalFilename", "GlassForge.exe");
     res.set("CompanyName", "Salman89007");

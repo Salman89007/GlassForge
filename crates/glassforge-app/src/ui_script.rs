@@ -10,11 +10,18 @@ pub const STUDIO_JS: &str = r##"
     dock: true,
     clearIcons: false,
     iconStyle: 'default',
-    menubarTransparent: true,
+    menubarTransparent: false,
     enableSpotlight: true,
     wallpaperStyle: 0,
+    controlCenterStyle: 0,
+    stageManager: false,
+    applyWallpaper: false,
+    showSiriIcon: true,
+    downloadsStackView: 0,
+    dockShowLaunchpad: true,
+    dockShowDownloads: true,
     applied: false,
-    dockSize: 44,
+    dockSize: 46,
     dockPos: 'bottom',
     magnify: true,
     waveScale: 150,
@@ -146,6 +153,13 @@ pub const STUDIO_JS: &str = r##"
       menubarTransparent: state.menubarTransparent,
       enableSpotlight: state.enableSpotlight,
       wallpaperStyle: state.wallpaperStyle,
+      controlCenterStyle: state.controlCenterStyle,
+      stageManager: state.stageManager,
+      applyWallpaper: state.applyWallpaper,
+      showSiriIcon: state.showSiriIcon,
+      downloadsStackView: state.downloadsStackView,
+      dockShowLaunchpad: state.dockShowLaunchpad,
+      dockShowDownloads: state.dockShowDownloads,
       dockSize: state.dockSize,
       dockPos: state.dockPos,
       magnify: state.magnify,
@@ -284,17 +298,42 @@ pub const STUDIO_JS: &str = r##"
     document.documentElement.style.setProperty('--accent-soft', acc.soft);
     document.documentElement.style.setProperty('--accent-rgb', acc.rgb);
 
-    // Wallpapers
-    var wpSrc = state.wallpaperStyle === 1 ? '/wallpaper.png' : '/tahoe-wave.jpg';
+    // Wallpapers (0 = macOS Warm Mesh, 1 = Tahoe Wave, 2 = Alpine)
+    var wpSrc = state.wallpaperStyle === 2 ? '/wallpaper.png' : (state.wallpaperStyle === 1 ? '/tahoe-wave.jpg' : '/macos-mesh.jpg');
     ['stage-wallpaper-img', 'tray-wallpaper-img'].forEach(function (id) {
       var img = document.getElementById(id);
       if (img && img.getAttribute('src') !== wpSrc) img.setAttribute('src', wpSrc);
     });
+    var bwMesh = document.getElementById('btn-wp-mesh');
     var bwWave = document.getElementById('btn-wp-wave');
     var bwAlp = document.getElementById('btn-wp-alpine');
-    if (bwWave && bwAlp) {
-      if (state.wallpaperStyle === 0) { bwWave.classList.add('active'); bwAlp.classList.remove('active'); }
-      else { bwAlp.classList.add('active'); bwWave.classList.remove('active'); }
+    [bwMesh, bwWave, bwAlp].forEach(function (b, idx) {
+      if (!b) return;
+      if (state.wallpaperStyle === idx) b.classList.add('active');
+      else b.classList.remove('active');
+    });
+    var mccPanel = document.getElementById('preview-macos-cc');
+    if (mccPanel) {
+      if (isDark) mccPanel.classList.add('dark-mode');
+      else mccPanel.classList.remove('dark-mode');
+    }
+    var smStrip = document.getElementById('preview-stage-strip');
+    if (smStrip) {
+      if (state.stageManager) smStrip.classList.remove('hidden');
+      else smStrip.classList.add('hidden');
+    }
+    var mccStage = document.getElementById('mcc-stage');
+    if (mccStage) {
+      if (state.stageManager) mccStage.classList.add('active');
+      else mccStage.classList.remove('active');
+    }
+    var mccPreset = document.getElementById('mcc-preset-sub');
+    if (mccPreset) mccPreset.textContent = cfg.label;
+    var mccFocusB = document.getElementById('mcc-focus-badge');
+    var mccFocusS = document.getElementById('mcc-focus-sub');
+    if (mccFocusB && mccFocusS) {
+      if (state.focusMode) { mccFocusB.className = 'mcc-badge purple'; mccFocusS.textContent = 'Active'; }
+      else { mccFocusB.className = 'mcc-badge off'; mccFocusS.textContent = 'Off'; }
     }
 
     // Sync all 6 Tahoe app windows & float menus
@@ -470,6 +509,8 @@ pub const STUDIO_JS: &str = r##"
     setSwitch('switch-spotlight', state.enableSpotlight);
     setSwitch('switch-magnify', state.magnify);
     setSwitch('switch-autohide', state.autohide);
+    setSwitch('switch-stage-manager', state.stageManager);
+    setSwitch('switch-apply-wallpaper', state.applyWallpaper);
     setSwitch('switch-reduce-transparency', state.reduceTransparency);
     setSwitch('switch-monochrome', state.trayMonochrome);
     setSwitch('switch-collapse', state.trayCollapse);
@@ -487,6 +528,8 @@ pub const STUDIO_JS: &str = r##"
     setActiveByAttr('.accent-swatch', 'data-accent', state.accent);
     setActiveByAttr('.icon-style-btn', 'data-icon-style', state.iconStyle);
     setActiveByAttr('.mb-trans-btn', 'data-mb-trans', state.menubarTransparent ? 'true' : 'false');
+    setActiveByAttr('.cc-style-btn', 'data-cc-style', String(state.controlCenterStyle));
+    setActiveByAttr('.stack-view-btn', 'data-stack-view', String(state.downloadsStackView));
 
     // Sync Tray switches
     var bridgedCount = 0;
@@ -572,9 +615,16 @@ pub const STUDIO_JS: &str = r##"
       state.dock = !!c.dock;
       state.iconStyle = c.iconStyle || (c.clearIcons ? 'clear' : 'default');
       state.clearIcons = state.iconStyle === 'clear';
-      state.menubarTransparent = c.menubarTransparent !== false;
+      state.menubarTransparent = !!c.menubarTransparent;
       state.enableSpotlight = c.enableSpotlight !== false;
       state.wallpaperStyle = Number(c.wallpaperStyle || 0);
+      state.controlCenterStyle = Number(c.controlCenterStyle || 0);
+      state.stageManager = !!c.stageManager;
+      state.applyWallpaper = !!c.applyWallpaper;
+      state.showSiriIcon = c.showSiriIcon !== false;
+      state.downloadsStackView = Number(c.downloadsStackView || 0);
+      state.dockShowLaunchpad = c.dockShowLaunchpad !== false;
+      state.dockShowDownloads = c.dockShowDownloads !== false;
       state.applied = !!c.applied;
       state.dockSize = c.dockSize;
       state.dockPos = c.dockPos || 'bottom';
@@ -605,7 +655,7 @@ pub const STUDIO_JS: &str = r##"
     if (payload.telemetry) {
       var t = payload.telemetry;
       var daemonPid = document.getElementById('daemon-pid-text');
-      if (daemonPid) daemonPid.textContent = 'PID ' + t.daemon_pid + ' · ' + t.daemon_mem_mb.toFixed(1) + ' MB · ABI v3';
+      if (daemonPid) daemonPid.textContent = 'PID ' + t.daemon_pid + ' · ' + t.daemon_mem_mb.toFixed(1) + ' MB · ABI v4';
       var optExp = document.getElementById('opt-explorer');
       var optDwm = document.getElementById('opt-dwm');
       if (optExp) optExp.textContent = 'explorer.exe (PID ' + t.explorer_pid + ')';
@@ -675,17 +725,17 @@ pub const STUDIO_JS: &str = r##"
         masterText.textContent = t.verified_count + '/' + t.total_count + ' DLLs Ready';
       } else if (t.applied) {
         masterBadge.className = 'status-badge';
-        btnApplyLabel.textContent = 'Tahoe 26 Active';
+        btnApplyLabel.textContent = 'macOS Glass Active';
         btnInjectLabel.textContent = 'Re-inject DLLs';
         masterText.textContent = t.active_count + '/' + t.total_count + ' DLLs Active · ' + t.total_latency_ms.toFixed(1) + ' ms';
       } else if (payload.restored) {
         masterBadge.className = 'status-badge';
-        btnApplyLabel.textContent = 'Apply Tahoe 26 Glass';
+        btnApplyLabel.textContent = 'Apply macOS Glass';
         btnInjectLabel.textContent = 'Inject DLLs';
         masterText.textContent = 'Win11 Shell Restored';
       } else {
         masterBadge.className = 'status-badge';
-        btnApplyLabel.textContent = 'Apply Tahoe 26 Glass';
+        btnApplyLabel.textContent = 'Apply macOS Glass';
         btnInjectLabel.textContent = 'Inject DLLs';
         masterText.textContent = t.verified_count + '/' + t.total_count + ' DLLs Verified · ' + t.total_latency_ms.toFixed(1) + ' ms';
       }
@@ -737,6 +787,8 @@ pub const STUDIO_JS: &str = r##"
   bindBoolSwitch('switch-spotlight', 'enableSpotlight');
   bindBoolSwitch('switch-magnify', 'magnify');
   bindBoolSwitch('switch-autohide', 'autohide');
+  bindBoolSwitch('switch-stage-manager', 'stageManager');
+  bindBoolSwitch('switch-apply-wallpaper', 'applyWallpaper');
   bindBoolSwitch('switch-reduce-transparency', 'reduceTransparency');
   bindBoolSwitch('switch-monochrome', 'trayMonochrome');
   bindBoolSwitch('switch-collapse', 'trayCollapse');
@@ -792,11 +844,30 @@ pub const STUDIO_JS: &str = r##"
     });
   });
 
-  document.getElementById('btn-wp-wave').addEventListener('click', function () {
+  document.querySelectorAll('.cc-style-btn').forEach(function (btn) {
+    btn.addEventListener('click', function () {
+      state.controlCenterStyle = Number(btn.getAttribute('data-cc-style'));
+      syncPreviewAndControls();
+      pushConfig();
+    });
+  });
+
+  document.querySelectorAll('.stack-view-btn').forEach(function (btn) {
+    btn.addEventListener('click', function () {
+      state.downloadsStackView = Number(btn.getAttribute('data-stack-view'));
+      syncPreviewAndControls();
+      pushConfig();
+    });
+  });
+
+  document.getElementById('btn-wp-mesh').addEventListener('click', function () {
     state.wallpaperStyle = 0; syncPreviewAndControls(); pushConfig();
   });
-  document.getElementById('btn-wp-alpine').addEventListener('click', function () {
+  document.getElementById('btn-wp-wave').addEventListener('click', function () {
     state.wallpaperStyle = 1; syncPreviewAndControls(); pushConfig();
+  });
+  document.getElementById('btn-wp-alpine').addEventListener('click', function () {
+    state.wallpaperStyle = 2; syncPreviewAndControls(); pushConfig();
   });
 
   document.querySelectorAll('.qt-preset-btn').forEach(function (btn) {
@@ -837,6 +908,10 @@ pub const STUDIO_JS: &str = r##"
 
   // Action Buttons
   document.getElementById('btn-apply').addEventListener('click', function () { postIpc({ cmd: 'apply' }); });
+  document.getElementById('btn-open-launchpad').addEventListener('click', function () {
+    if (state.applied) postIpc({ cmd: 'toggle_launchpad' });
+    togglePreviewLaunchpad();
+  });
   document.getElementById('btn-open-spotlight').addEventListener('click', function () {
     if (state.applied) postIpc({ cmd: 'toggle_spotlight' });
     togglePreviewSpotlight();
@@ -1142,21 +1217,28 @@ pub const STUDIO_JS: &str = r##"
     else animateWindowMinimize('finder');
   });
 
-  // --- Interactive Preview Popovers (Apple Menu, Wi-Fi Popover, Modular Control Center, Spotlight) ---
+  // --- Interactive Preview Popovers (Apple Menu, Wi-Fi, Control Center, Notification Center, Launchpad, Fan Stack, Spotlight) ---
   var elAppleMenu = document.getElementById('preview-apple-menu');
   var elWifiPop = document.getElementById('preview-wifi-popover');
   var elCcPop = document.getElementById('menubar-cc-popover');
+  var elMacCcPop = document.getElementById('preview-macos-cc');
+  var elNcDrawer = document.getElementById('preview-nc-drawer');
+  var elLaunchpad = document.getElementById('preview-launchpad');
+  var elFanStack = document.getElementById('preview-fan-stack');
   var elSpot = document.getElementById('preview-spotlight');
 
   function closeAllStagePopovers() {
-    [elAppleMenu, elWifiPop, elCcPop, elSpot].forEach(function (el) { if (el) el.classList.add('hidden'); });
-    ['menubar-btn-apple', 'menubar-btn-wifi', 'menubar-btn-control-center', 'menubar-btn-spotlight'].forEach(function (id) {
+    [elAppleMenu, elWifiPop, elCcPop, elMacCcPop, elNcDrawer, elLaunchpad, elFanStack, elSpot].forEach(function (el) {
+      if (el) el.classList.add('hidden');
+    });
+    ['menubar-btn-apple', 'menubar-btn-wifi', 'menubar-btn-control-center', 'menubar-btn-spotlight', 'menubar-btn-clock', 'menubar-btn-siri'].forEach(function (id) {
       var b = document.getElementById(id);
       if (b) b.classList.remove('open');
     });
   }
 
   function togglePopover(popEl, btnEl) {
+    if (!popEl) return;
     var wasHidden = popEl.classList.contains('hidden');
     closeAllStagePopovers();
     if (wasHidden) {
@@ -1164,6 +1246,56 @@ pub const STUDIO_JS: &str = r##"
       if (btnEl) btnEl.classList.add('open');
     }
   }
+
+  function renderPreviewLaunchpad() {
+    var grid = document.getElementById('preview-lp-grid');
+    var inp = document.getElementById('preview-lp-search');
+    if (!grid) return;
+    var q = (inp ? inp.value : '').trim().toLowerCase();
+    var apps = [
+      { name: 'Finder', cls: 'd-finder', sym: '😊', key: 'finder' },
+      { name: 'Safari', cls: 'd-safari', sym: '🧭', key: 'safari' },
+      { name: 'Terminal', cls: 'd-term', sym: '>_', key: 'terminal' },
+      { name: 'Notes', cls: 'd-notes', sym: '📝', key: 'notes' },
+      { name: 'Settings', cls: 'd-settings', sym: '⚙', key: 'settings' },
+      { name: 'GlassForge', cls: 'd-glassforge', sym: '◈', key: 'glassforge' },
+      { name: 'Downloads', cls: 'd-downloads', sym: '↓', key: 'finder' },
+      { name: 'Music', cls: 'd-safari', sym: '♫', key: 'safari' },
+      { name: 'Calendar', cls: 'd-notes', sym: '15', key: 'notes' },
+      { name: 'Photos', cls: 'd-finder', sym: '✿', key: 'finder' },
+      { name: 'Maps', cls: 'd-downloads', sym: '◎', key: 'safari' },
+      { name: 'App Store', cls: 'd-glassforge', sym: 'A', key: 'settings' }
+    ].filter(function (a) { return !q || a.name.toLowerCase().indexOf(q) !== -1; });
+    grid.innerHTML = '';
+    apps.forEach(function (a) {
+      var b = document.createElement('button');
+      b.type = 'button';
+      b.className = 'lp-tile';
+      b.innerHTML = '<span class="classic-dock-icon ' + a.cls + '" style="width:42px;height:42px;font-size:15px;">' + a.sym + '</span><span>' + a.name + '</span>';
+      b.addEventListener('click', function (e) {
+        e.stopPropagation();
+        closeAllStagePopovers();
+        openOrToggleAppFromDock(a.key);
+      });
+      grid.appendChild(b);
+    });
+  }
+
+  function togglePreviewLaunchpad() {
+    var wasHidden = elLaunchpad && elLaunchpad.classList.contains('hidden');
+    closeAllStagePopovers();
+    if (wasHidden && elLaunchpad) {
+      elLaunchpad.classList.remove('hidden');
+      renderPreviewLaunchpad();
+      var inp = document.getElementById('preview-lp-search');
+      if (inp) { inp.value = ''; inp.focus(); }
+    }
+  }
+  var lpInp = document.getElementById('preview-lp-search');
+  if (lpInp) lpInp.addEventListener('input', renderPreviewLaunchpad);
+  if (elLaunchpad) elLaunchpad.addEventListener('click', function (e) {
+    if (e.target === elLaunchpad) closeAllStagePopovers();
+  });
 
   document.getElementById('menubar-btn-apple').addEventListener('click', function (e) {
     e.stopPropagation();
@@ -1175,7 +1307,57 @@ pub const STUDIO_JS: &str = r##"
   });
   document.getElementById('menubar-btn-control-center').addEventListener('click', function (e) {
     e.stopPropagation();
-    togglePopover(elCcPop, this);
+    togglePopover(state.controlCenterStyle === 1 ? elCcPop : elMacCcPop, this);
+  });
+  var mbClockBtn = document.getElementById('menubar-btn-clock');
+  if (mbClockBtn) mbClockBtn.addEventListener('click', function (e) {
+    e.stopPropagation();
+    togglePopover(elNcDrawer, this);
+  });
+  var mbSiriBtn = document.getElementById('menubar-btn-siri');
+  if (mbSiriBtn) mbSiriBtn.addEventListener('click', function (e) {
+    e.stopPropagation();
+    togglePreviewSpotlight();
+  });
+  var dockLpBtn = document.getElementById('dock-icon-launchpad');
+  if (dockLpBtn) dockLpBtn.addEventListener('click', function (e) {
+    e.stopPropagation();
+    togglePreviewLaunchpad();
+  });
+  var dockDlBtn = document.getElementById('dock-icon-downloads');
+  if (dockDlBtn) dockDlBtn.addEventListener('click', function (e) {
+    e.stopPropagation();
+    togglePopover(elFanStack, null);
+  });
+  var ncClearBtn = document.getElementById('btn-nc-clear');
+  if (ncClearBtn) ncClearBtn.addEventListener('click', function (e) {
+    e.stopPropagation();
+    var card = document.getElementById('preview-nc-notif');
+    if (card) card.classList.add('hidden');
+  });
+
+  // Preview macOS Classic Control Center interactive bindings
+  var mccFocus = document.getElementById('mcc-focus');
+  if (mccFocus) mccFocus.addEventListener('click', function () { state.focusMode = !state.focusMode; syncPreviewAndControls(); pushConfig(); });
+  var mccStage = document.getElementById('mcc-stage');
+  if (mccStage) mccStage.addEventListener('click', function () { state.stageManager = !state.stageManager; syncPreviewAndControls(); pushConfig(); });
+  var mccAir = document.getElementById('mcc-airdrop');
+  if (mccAir) mccAir.addEventListener('click', function () {
+    var order = ['clear', 'tinted', 'midnight'];
+    applyPreset(order[(order.indexOf(state.preset) + 1) % 3]);
+  });
+  var mccDisp = document.getElementById('mcc-slider-disp');
+  if (mccDisp) mccDisp.addEventListener('input', function (e) {
+    state.displayBrightness = Number(e.target.value);
+    var v = document.getElementById('mcc-disp-val'); if (v) v.textContent = e.target.value + '%';
+    pushConfig();
+  });
+  var mccSnd = document.getElementById('mcc-slider-snd');
+  if (mccSnd) mccSnd.addEventListener('input', function (e) {
+    var v = document.getElementById('mcc-snd-val'); if (v) v.textContent = e.target.value + '%';
+  });
+  document.querySelectorAll('[data-sm-app]').forEach(function (btn) {
+    btn.addEventListener('click', function () { openOrToggleAppFromDock(btn.getAttribute('data-sm-app')); });
   });
 
   function togglePreviewSpotlight() {
@@ -1192,7 +1374,7 @@ pub const STUDIO_JS: &str = r##"
   });
 
   document.getElementById('desktop-stage').addEventListener('click', function (e) {
-    if (!e.target.closest('.tahoe-float-menu, .tahoe-wifi-popover, .tahoe-cc-floating, .tahoe-spotlight-overlay, .preview-menubar')) {
+    if (!e.target.closest('.tahoe-float-menu, .tahoe-wifi-popover, .tahoe-cc-floating, .macos-cc-panel, .preview-nc-drawer, .preview-launchpad, .preview-fan-stack, .tahoe-spotlight-overlay, .preview-menubar')) {
       closeAllStagePopovers();
     }
   });
@@ -1204,6 +1386,7 @@ pub const STUDIO_JS: &str = r##"
       closeAllStagePopovers();
       if (act === 'about') openOrToggleAppFromDock('glassforge');
       else if (act === 'settings') openOrToggleAppFromDock('settings');
+      else if (act === 'launchpad') togglePreviewLaunchpad();
       else if (act === 'spotlight') togglePreviewSpotlight();
       else if (act === 'clear' || act === 'tinted' || act === 'midnight') applyPreset(act);
       else if (act === 'menubar-style') { state.menubarTransparent = !state.menubarTransparent; syncPreviewAndControls(); pushConfig(); }
@@ -1304,21 +1487,69 @@ pub const STUDIO_JS: &str = r##"
     ]
   };
 
+  function evalPreviewSpotlightMath(raw) {
+    var s = raw.trim();
+    if (!s) return null;
+    var low = s.toLowerCase();
+    // Unit & currency conversions (matching native Spotlight)
+    var mConv = low.match(/^(-?\d+(?:\.\d+)?)\s*([a-z°]+)\s+(?:to|in)\s+([a-z°]+)$/);
+    if (mConv) {
+      var val = parseFloat(mConv[1]);
+      var from = mConv[2], to = mConv[3];
+      var out = null, unitOut = to;
+      if ((from === 'kg' || from === 'kilograms') && (to === 'lb' || to === 'lbs' || to === 'pounds')) { out = val * 2.20462262; unitOut = 'pounds'; }
+      else if ((from === 'lb' || from === 'lbs' || from === 'pounds') && (to === 'kg' || to === 'kilograms')) { out = val / 2.20462262; unitOut = 'kg'; }
+      else if ((from === 'f' || from === '°f' || from === 'fahrenheit') && (to === 'c' || to === '°c' || to === 'celsius')) { out = (val - 32) * 5 / 9; unitOut = '°C'; }
+      else if ((from === 'c' || from === '°c' || from === 'celsius') && (to === 'f' || to === '°f' || to === 'fahrenheit')) { out = val * 9 / 5 + 32; unitOut = '°F'; }
+      else if ((from === 'mi' || from === 'miles') && (to === 'km' || to === 'kilometers')) { out = val * 1.609344; unitOut = 'km'; }
+      else if ((from === 'km' || from === 'kilometers') && (to === 'mi' || to === 'miles')) { out = val / 1.609344; unitOut = 'miles'; }
+      else if ((from === 'cm') && (to === 'in' || to === 'inches')) { out = val / 2.54; unitOut = 'inches'; }
+      else if ((from === 'in' || from === 'inches') && (to === 'cm')) { out = val * 2.54; unitOut = 'cm'; }
+      else if (from === 'usd' && to === 'eur') { out = val * 0.92; unitOut = 'EUR'; }
+      else if (from === 'eur' && to === 'usd') { out = val / 0.92; unitOut = 'USD'; }
+      if (out !== null && isFinite(out)) {
+        return { title: (Math.round(out * 100) / 100) + ' ' + unitOut, sub: s + ' · Unit Conversion' };
+      }
+    }
+    var mPct = low.match(/^(-?\d+(?:\.\d+)?)%\s+of\s+(-?\d+(?:\.\d+)?)$/);
+    if (mPct) {
+      var resPct = (parseFloat(mPct[1]) / 100) * parseFloat(mPct[2]);
+      return { title: String(Math.round(resPct * 10000) / 10000), sub: s + ' · Percentage' };
+    }
+    if (/^[0-9+\-*/().\s]+$/.test(s) && /[+\-*/]/.test(s)) {
+      try {
+        var r = Function('"use strict";return (' + s + ')')();
+        if (typeof r === 'number' && isFinite(r)) {
+          return { title: String(Math.round(r * 100000) / 100000), sub: s + ' = ' + r + ' · Calculator' };
+        }
+      } catch (_) {}
+    }
+    return null;
+  }
+
   function renderSpotlightGrid() {
     var grid = document.getElementById('spot-apps-grid');
     var titleEl = document.getElementById('spot-panel-title');
     var inp = document.getElementById('spot-input');
     if (!grid) return;
-    var q = (inp ? inp.value : '').trim().toLowerCase();
+    var raw = (inp ? inp.value : '').trim();
+    var q = raw.toLowerCase();
+    var calc = evalPreviewSpotlightMath(raw);
     var list = spotCatalog[state.spotTab] || spotCatalog.apps;
     if (q) {
       list = [].concat(spotCatalog.apps, spotCatalog.files, spotCatalog.glass, spotCatalog.system).filter(function (x) {
         return x.name.toLowerCase().indexOf(q) !== -1;
       }).slice(0, 8);
     }
-    var titles = { apps: 'Applications', files: 'Quick Folders', glass: 'Tahoe Liquid Glass', system: 'System Settings' };
-    if (titleEl) titleEl.textContent = q ? 'Top Hits' : (titles[state.spotTab] || 'Applications');
+    var titles = { apps: 'Applications', files: 'Quick Folders', glass: 'macOS Liquid Glass', system: 'System Settings' };
+    if (titleEl) titleEl.textContent = calc ? 'Calculator & Conversion' : (q ? 'Top Hits' : (titles[state.spotTab] || 'Applications'));
     grid.innerHTML = '';
+    if (calc) {
+      var hero = document.createElement('div');
+      hero.style.cssText = 'grid-column:1/-1;display:flex;align-items:center;justify-content:space-between;padding:8px 12px;border-radius:10px;background:rgba(0,122,255,0.14);border:1px solid rgba(0,122,255,0.28);margin-bottom:4px;';
+      hero.innerHTML = '<div><div style="font-size:18px;font-weight:700;color:#111;">' + calc.title + '</div><div style="font-size:10.5px;color:rgba(18,22,28,0.68);">' + calc.sub + '</div></div><span style="font-size:18px;">=</span>';
+      grid.appendChild(hero);
+    }
     list.forEach(function (item) {
       var btn = document.createElement('button');
       btn.type = 'button';

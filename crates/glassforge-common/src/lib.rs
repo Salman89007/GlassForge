@@ -2,6 +2,8 @@
 
 pub mod dwm;
 pub mod graphics;
+pub mod icons;
+pub mod system;
 pub mod taskbar;
 
 use serde::{Deserialize, Serialize};
@@ -44,6 +46,20 @@ pub const EASING_SMOOTHSTEP: u32 = 0;
 pub const EASING_QUARTIC: u32 = 1;
 pub const EASING_SNAPPY: u32 = 2;
 
+/// Control Center layout styles.
+pub const CC_STYLE_MACOS: u32 = 0;
+pub const CC_STYLE_TAHOE_MODULAR: u32 = 1;
+
+/// Downloads folder stack presentation modes.
+pub const STACK_VIEW_FAN: u32 = 0;
+pub const STACK_VIEW_GRID: u32 = 1;
+pub const STACK_VIEW_LIST: u32 = 2;
+
+/// Studio preview & desktop wallpaper options.
+pub const WALLPAPER_MACOS_MESH: u32 = 0;
+pub const WALLPAPER_TAHOE_WAVE: u32 = 1;
+pub const WALLPAPER_ALPINE: u32 = 2;
+
 /// Tray icon bitmask flags for `GlassConfig::tray_mask`.
 pub const TRAY_BIT_GLASSFORGE: u32 = 1 << 0;
 pub const TRAY_BIT_WIFI: u32 = 1 << 1;
@@ -52,7 +68,7 @@ pub const TRAY_BIT_SECURITY: u32 = 1 << 3;
 pub const TRAY_BIT_ONEDRIVE: u32 = 1 << 4;
 pub const TRAY_BIT_BLUETOOTH: u32 = 1 << 5;
 pub const TRAY_MASK_DEFAULT: u32 =
-    TRAY_BIT_GLASSFORGE | TRAY_BIT_WIFI | TRAY_BIT_VOLUME | TRAY_BIT_SECURITY;
+    TRAY_BIT_WIFI | TRAY_BIT_VOLUME | TRAY_BIT_BLUETOOTH | TRAY_BIT_GLASSFORGE;
 
 /// Host action callbacks dispatched from companion DLL overlays (Dock / MenuBar / Control Center / Spotlight)
 /// back to the main GlassForge.exe orchestrator.
@@ -76,10 +92,23 @@ pub const HOST_ACTION_CYCLE_PRESET: u32 = 17;
 pub const HOST_ACTION_CYCLE_ICON_STYLE: u32 = 18;
 pub const HOST_ACTION_SET_DOCK_POSITION: u32 = 19;
 pub const HOST_ACTION_TOGGLE_DOCK_AUTOHIDE: u32 = 20;
+pub const HOST_ACTION_OPEN_LAUNCHPAD: u32 = 21;
+pub const HOST_ACTION_OPEN_MISSION_CONTROL: u32 = 22;
+pub const HOST_ACTION_TOGGLE_STAGE_MANAGER: u32 = 23;
+pub const HOST_ACTION_OPEN_ABOUT_MAC: u32 = 24;
+pub const HOST_ACTION_TOGGLE_NOTIFICATIONS: u32 = 25;
+pub const HOST_ACTION_TILE_WINDOW: u32 = 26;
+pub const HOST_ACTION_SET_VOLUME: u32 = 27;
+pub const HOST_ACTION_SET_BRIGHTNESS: u32 = 28;
+pub const HOST_ACTION_OPEN_APP_SWITCHER: u32 = 29;
+pub const HOST_ACTION_SET_CC_STYLE: u32 = 30;
+pub const HOST_ACTION_TOGGLE_APPLY_WALLPAPER: u32 = 31;
+pub const HOST_ACTION_SET_STACK_VIEW: u32 = 32;
+pub const HOST_ACTION_EMPTY_TRASH: u32 = 33;
 
 pub type HostActionCallback = extern "C" fn(action: u32, param: u32);
 
-/// FFI-safe configuration shared across GlassForge.exe and all 3 x64 hook DLLs (ABI v3).
+/// FFI-safe configuration shared across GlassForge.exe and all 3 x64 hook DLLs (ABI v4).
 #[repr(C)]
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
@@ -156,15 +185,29 @@ pub struct GlassConfig {
     pub dock_hook_mask: u32,
     pub menubar_hook_mask: u32,
 
-    // --- v2.1 macOS Tahoe 26 Authentic Controls ---
+    // --- v2.1 / v3.0 Authentic macOS Experience Controls ---
     /// 0 = Default, 1 = Dark, 2 = Clear, 3 = Tinted
     pub icon_style: u32,
-    /// 1 = Borderless transparent Tahoe 26 Menu Bar, 0 = Frosted Liquid Glass strip
+    /// 0 = Authentic Frosted macOS Menu Bar (default), 1 = Borderless Transparent Tahoe 26 Bar
     pub menubar_transparent: u32,
-    /// 1 = Enable Spotlight button & Ctrl+Alt+Space Liquid Glass launcher
+    /// 1 = Enable Spotlight button & Ctrl+Alt+Space macOS Spotlight Search
     pub enable_spotlight: u32,
-    /// Studio preview wallpaper: 0 = Tahoe 26 Wave, 1 = Lake Tahoe Alpine
+    /// Wallpaper: 0 = macOS Warm Mesh, 1 = Tahoe 26 Wave, 2 = Lake Tahoe Alpine
     pub wallpaper_style: u32,
+    /// 0 = Authentic macOS Sequoia Control Center (default), 1 = Tahoe 26 Modular Floating
+    pub control_center_style: u32,
+    /// 1 = Enable Stage Manager angled left-edge background window strip
+    pub stage_manager_enabled: u32,
+    /// 1 = Apply selected macOS wallpaper to Windows desktop (restored cleanly on Restore Win11)
+    pub apply_wallpaper: u32,
+    /// 1 = Show luminous Siri / Intelligence orb in Menu Bar
+    pub show_siri_icon: u32,
+    /// 0 = Fan (curved macOS arc), 1 = Grid, 2 = List for Downloads folder stack
+    pub downloads_stack_view: u32,
+    /// 1 = Pin Launchpad icon in Dock
+    pub dock_show_launchpad: u32,
+    /// 1 = Pin Downloads Folder Stack right of Dock divider
+    pub dock_show_downloads: u32,
 }
 
 impl Default for GlassConfig {
@@ -179,7 +222,7 @@ impl Default for GlassConfig {
             enable_dock: 1,
             clear_glass_icons: 0,
             applied: 0,
-            dock_icon_size: 44,
+            dock_icon_size: 46,
             dock_position: DOCK_POS_BOTTOM,
             dock_magnification: 1,
             dock_wave_scale_pct: 150,
@@ -204,9 +247,16 @@ impl Default for GlassConfig {
             dock_hook_mask: 0b1111,
             menubar_hook_mask: 0b1111,
             icon_style: ICON_STYLE_DEFAULT,
-            menubar_transparent: 1,
+            menubar_transparent: 0,
             enable_spotlight: 1,
-            wallpaper_style: 0,
+            wallpaper_style: WALLPAPER_MACOS_MESH,
+            control_center_style: CC_STYLE_MACOS,
+            stage_manager_enabled: 0,
+            apply_wallpaper: 0,
+            show_siri_icon: 1,
+            downloads_stack_view: STACK_VIEW_FAN,
+            dock_show_launchpad: 1,
+            dock_show_downloads: 1,
         }
     }
 }
@@ -255,7 +305,14 @@ impl GlassConfig {
         self.clear_glass_icons = u32::from(self.icon_style == ICON_STYLE_CLEAR);
         self.menubar_transparent = u32::from(self.menubar_transparent != 0);
         self.enable_spotlight = u32::from(self.enable_spotlight != 0);
-        self.wallpaper_style = self.wallpaper_style.min(1);
+        self.wallpaper_style = self.wallpaper_style.min(WALLPAPER_ALPINE);
+        self.control_center_style = self.control_center_style.min(CC_STYLE_TAHOE_MODULAR);
+        self.stage_manager_enabled = u32::from(self.stage_manager_enabled != 0);
+        self.apply_wallpaper = u32::from(self.apply_wallpaper != 0);
+        self.show_siri_icon = u32::from(self.show_siri_icon != 0);
+        self.downloads_stack_view = self.downloads_stack_view.min(STACK_VIEW_LIST);
+        self.dock_show_launchpad = u32::from(self.dock_show_launchpad != 0);
+        self.dock_show_downloads = u32::from(self.dock_show_downloads != 0);
     }
 
     pub fn palette(&self) -> TahoePalette {
@@ -496,27 +553,31 @@ pub struct HookStatus {
     pub api_version: u32,
 }
 
-pub const GLASSFORGE_API_VERSION: u32 = 3;
+pub const GLASSFORGE_API_VERSION: u32 = 4;
 
 #[cfg(test)]
 mod tests {
     use super::*;
 
     #[test]
-    fn default_config_matches_tahoe_26_spec() {
+    fn default_config_matches_macos_spec() {
         let cfg = GlassConfig::default();
         assert_eq!(cfg.preset, PRESET_CLEAR);
         assert_eq!(cfg.blur_sigma, 28);
         assert_eq!(cfg.corner_radius, 20);
         assert_eq!(cfg.opacity_percent, 58);
-        assert_eq!(cfg.dock_icon_size, 44);
+        assert_eq!(cfg.dock_icon_size, 46);
         assert_eq!(cfg.dock_position, DOCK_POS_BOTTOM);
         assert_eq!(cfg.dock_wave_scale_pct, 150);
         assert_eq!(cfg.dock_autohide, 0);
         assert_eq!(cfg.accent_color, ACCENT_BLUE);
         assert_eq!(cfg.icon_style, ICON_STYLE_DEFAULT);
-        assert_eq!(cfg.menubar_transparent, 1);
+        assert_eq!(cfg.menubar_transparent, 0);
         assert_eq!(cfg.enable_spotlight, 1);
+        assert_eq!(cfg.control_center_style, CC_STYLE_MACOS);
+        assert_eq!(cfg.wallpaper_style, WALLPAPER_MACOS_MESH);
+        assert_eq!(cfg.dock_show_launchpad, 1);
+        assert_eq!(cfg.dock_show_downloads, 1);
         assert_eq!(cfg.tray_mask.count_ones(), 4);
     }
 

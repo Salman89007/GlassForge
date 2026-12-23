@@ -33,7 +33,7 @@ jobs:
         shell: pwsh
         run: cargo build --workspace --release
 
-      - name: Verify Hook DLLs (ABI v3)
+      - name: Verify Hook DLLs (ABI v4)
         shell: pwsh
         run: |
           $p = Start-Process -FilePath ".\target\release\GlassForge.exe" -ArgumentList "--verify-only" -Wait -PassThru
@@ -42,7 +42,7 @@ jobs:
       - name: Package Release Artifacts
         shell: pwsh
         run: |
-          $tag = if ($env:GITHUB_REF_TYPE -eq "tag") { $env:GITHUB_REF_NAME } else { "v2.1.0" }
+          $tag = if ($env:GITHUB_REF_TYPE -eq "tag") { $env:GITHUB_REF_NAME } else { "v3.0.0" }
           New-Item -ItemType Directory -Force -Path "dist\GlassForge-$tag-win64" | Out-Null
           $files = @(
             "target\release\GlassForge.exe",
@@ -71,25 +71,35 @@ jobs:
           name: "GlassForge ${{ github.ref_name }}"
           generate_release_notes: true
           body: |
-            ## GlassForge ${{ github.ref_name }} — Windows 11 to macOS Tahoe 26 Liquid Glass
+            ## GlassForge ${{ github.ref_name }} — Authentic macOS 26 Tahoe Desktop & Liquid Glass (ABI v4)
 
             ### Highlights
-            - **Transparent Borderless macOS Tahoe 26 Menu Bar**: Completely transparent `UpdateLayeredWindow` top bar (plus Frosted toggle), soft legibility shadow, smooth pill hover animation, bridged 6-icon tray strip, and custom **Liquid Glass Dropdown Menus** & **Wi-Fi Popover**.
-            - **Modular Floating Liquid Glass Control Center**: Authentic Tahoe 26 layout with no enclosing outer box—independent floating Liquid Glass capsules & circles with live blurred desktop backdrop clipped per module, pearl-glass active orbs, Tahoe Preset card, draggable Blur & Opacity sliders with glowing white pill knobs, and `Edit Controls`.
-            - **Tahoe 26 Liquid Glass Spotlight (`Ctrl+Alt+Space`)**: Floating Liquid Glass search pill with 4 circular vector mode orbs (`Applications`, `Files`, `Liquid Glass`, `System`) and expandable Applications grid.
-            - **Two-Layer Anti-Aliased Liquid Glass Dock**: Zero jagged corners, unclipped hover magnification rising above the Dock rim, smooth dynamic pill widening, launch bounce, pointer-tail frosted tooltips, **4 Icon & Widget Styles** (`Default`, `Dark`, `Clear`, `Tinted`), and upgraded 60 FPS Magic Lamp (Genie) & Scale animations.
-            - **Tahoe 26 Studio Workbench**: Authentic Tahoe Wave wallpaper (`Tahoe Wave` / `Alpine`), Tahoe Blue (`#007AFF`) + 6 Tahoe accent swatches, compact single-row header fitting the entire interactive Desktop Preview above the fold, and ABI v3 across all 3 native x64 DLLs.
+            - **In-Place Wi-Fi, Bluetooth & Sound Controls (Zero Windows Settings Redirects)**:
+              - **Wi-Fi**: Real WinRT Radio ON/OFF toggle + `wlanapi.dll` live/saved network list with signal arcs, padlock icon, click-to-connect/disconnect, and in-place network scan.
+              - **Bluetooth**: Real WinRT Radio ON/OFF toggle + `BluetoothAPIs.dll` paired device list with headphones/device glyphs and in-place Audio/HID connect/disconnect.
+              - **Sound**: Tahoe 26 horizontal pill-thumb slider (drag or scroll), clickable mute toggle with slash indicator, and live Core Audio / `IPolicyConfig` output device switcher right inside the popover & Control Center.
+              - **Battery**: Live battery/memory telemetry and in-place **Low Power Dim** toggle.
+            - **macOS 26 Tahoe Floating Dock Overhaul (`tahoe_dock.dll`)**:
+              - Concentric Liquid Glass capsule geometry (`icon_radius + side_padding`), ultra-clear live Acrylic blur refraction (`alpha_scale = 0.14`), 3-layer specular bevel rim with bright lower caustic line, and subtle cursor-tracking specular sheen.
+              - Asymmetric vertical dot margin with crisp running indicator dots, dual vertical dividers (pinned | running | utilities), proportional cosine-bell magnification, and tactile click-press feedback.
+              - Redesigned Tahoe 26 icons across all 4 official styles (**Default**, **Dark**, **Clear**, **Tinted**): two-tone **Finder**, pearl-white **Apps** (top search capsule + 2×3 mini tiles), frameless obsidian **Terminal**, 18-tooth brushed **System Settings**, smooth matte cylindrical **Trash** (colorful scraps when non-empty), and unified Liquid Glass squircle containers for third-party Windows apps.
+              - Full stadium-capsule tooltips with Bezier-filleted pointer nub.
+            - **Floating Liquid Glass Applications Card & Spotlight Mode Orbs**:
+              - Clicking **Apps** opens a centered floating 5×3 categorized Applications sheet with integrated search bar and paging.
+              - Compact **Spotlight** (`Ctrl+Alt+Space`) renders as a stadium Liquid Glass pill flanked by 4 floating circular quick-mode orbs (`Apps`, `Files`, `Actions`, `Calc`) plus pure-Rust calculator/unit conversions.
+            - **Complete macOS Desktop Suite**:
+              - Authentic frosted Menu Bar (with 1-click **Tahoe Clear** borderless mode), **macOS Classic** & **Tahoe 26 Modular** Control Center with in-place Wi-Fi/Bluetooth/Sound Output sub-pages, slide-in **Notification Center & Widgets**, real **About This Mac** dialog, animated **Downloads** Curved Fan/Grid/List Stack, **Stage Manager**, **Mission Control**, **`Cmd+Tab` App Switcher**, and **Window Tiling**.
 
             ### Included Binaries (Windows x64)
-            - `GlassForge.exe` — Tahoe 26 Liquid Glass 5-screen Studio & IPC orchestrator
+            - `GlassForge.exe` — 5-screen Studio, wallpaper sync/restore, global hotkeys & IPC orchestrator
             - `dwm_glass.dll` — Real-time DWM Acrylic/Mica backdrop, export hook mask & specular rim compositor
-            - `tahoe_dock.dll` — Complete Windows 11 taskbar hider & two-layer anti-aliased Liquid Glass Floating Dock
-            - `menubar_hook.dll` — Transparent Tahoe 26 Menu Bar, Liquid Glass Menus, Modular Control Center & Spotlight
+            - `tahoe_dock.dll` — Complete Windows 11 taskbar hider, Tahoe 26 Floating Dock, Apps card, Downloads Stack, Stage Manager, Mission Control & App Switcher
+            - `menubar_hook.dll` — Menu Bar, in-place Wi-Fi/Bluetooth/Sound/Battery popovers, Control Center, Notification Center, About This Mac & Spotlight
 
             ### Install
             1. Download `GlassForge-${{ github.ref_name }}-win64.zip` and extract all files into one folder.
-            2. Run **`GlassForge.exe`** and click **Apply Tahoe 26 Glass**.
-            3. Use **`Ctrl+Alt+Space`** for Spotlight, **`Ctrl+Alt+G`** to focus Studio, and **`Ctrl+Alt+Shift+R`** anytime to restore the native Windows 11 taskbar.
+            2. Run **`GlassForge.exe`** and click **Apply macOS Glass**.
+            3. Use **`Ctrl+Alt+Space`** for Spotlight, **`Ctrl+Alt+L`** for Apps, **`Ctrl+Alt+G`** for Studio, and **`Ctrl+Alt+Shift+R`** anytime to restore the native Windows 11 taskbar.
           files: |
             dist/GlassForge-*.zip
             dist/SHA256SUMS.txt

@@ -1,12 +1,12 @@
 <?xml version="1.0" encoding="UTF-8" standalone="yes"?>
 <assembly xmlns="urn:schemas-microsoft-com:asm.v1" manifestVersion="1.0" xmlns:asmv3="urn:schemas-microsoft-com:asm.v3">
   <assemblyIdentity
-    version="2.1.0.0"
+    version="3.0.0.0"
     processorArchitecture="amd64"
     name="GlassForge.Studio"
     type="win32"
   />
-  <description>GlassForge - Windows 11 to macOS Tahoe Liquid Glass</description>
+  <description>GlassForge v3.0.0 - Authentic macOS 26 Tahoe Desktop &amp; Liquid Glass for Windows 11</description>
   <dependency>
     <dependentAssembly>
       <assemblyIdentity
